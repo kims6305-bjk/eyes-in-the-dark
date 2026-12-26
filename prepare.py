@@ -1,0 +1,94 @@
+# -*- coding: utf-8 -*-
+"""받아 둔 GenRank 답(4주)과 구조 공고(90일)를 화면용 shared/site.json으로 줄인다. 사람 이름(보호센터 대표)은 넣지 않는다."""
+import datetime, json, re
+from collections import Counter, defaultdict
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent; RAW = ROOT / "raw"
+AI = [("anthropic", "Claude"), ("google/", "Gemini"), ("openai", "ChatGPT"), ("google-ai", "구글 AI 개요"), ("naver-ai-mode", "네이버 AI탭"), ("naver-ai", "네이버 AI 브리핑")]
+who = lambda m: next((n for k, n in AI if k in m), None)
+
+def told(m):
+    """점 하나나 "특징 없음"처럼 알려 주는 것이 없는 특징은 비운다."""
+    m = re.sub(r"\s+-\s+", ", ", m)
+    return "" if re.fullmatch(r"\W*|(특이?\s*(징|사항|점)?\s*)?(없[음슴]|미상|무)\W*", m) else m
+
+def clean(t):
+    t = re.sub(r"\(\[[^\]]*\]\([^)]*\)\)|!\[[^\]]*\]\([^)]*\)", "", t)
+    t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", t)
+    t = re.sub(r"https?://\S+|\[\d[\d, ]*\]|[*_`#>]+|[\U0001F000-\U0001FAFF\u2600-\u27bf\ufe0f]", "", t)
+    t = re.sub(r"\\([^\w\s])", r"\1", t)
+    return re.sub(r"\s+", " ", t).strip(" -|:·,")
+
+SPOT = [("아파트와 빌라", "아파트|빌라|주공|자이|푸르지오|맨션|단지|빌딩"), ("가게와 편의점 앞", "편의점|CU|GS|세븐일레븐|마트|식당|카페|상가|슈퍼|펜션|호텔|리조트|민박"), ("학교와 관공서", "학교|초교|유치원|면사무소|읍사무소|주민센터|경찰|파출소|지구대|119|소방|회관|병원|의료원"), ("주차장", "주차장"), ("공원과 물가", "공원|산책로|하천|천변|해수욕장|해변|항|포구|저수지|둘레길|등산로"), ("창고와 농장, 공사장", "창고|농장|공장|공사|축사|과수원|목장|밭|비닐하우스"), ("큰길과 교차로", "도로|교차로|사거리|삼거리|대로변|터널|다리|육교")]
+FATE = {"종료(반환)": "home", "종료(입양)": "new", "종료(기증)": "new", "종료(방사)": "new", "보호중": "wait", "종료(안락사)": "gone", "종료(자연사)": "gone"}
+TAG, NOTAG = re.compile("목줄|목걸이|하네스|인식표"), re.compile("(목줄|목걸이|하네스|인식표)[^.,]{0,6}(없|미착용|x|X|안 ?함)")
+def spot(at): return next((n for n, pat in SPOT if re.search(pat, at)), None)
+
+def core(name):
+    n = re.sub(r"\(.*?\)", "", name).strip()
+    return re.sub(r"(해수욕장|해변|국립공원)$", "", n.split()[-1]) or n
+
+def quote(text, name):
+    """그 장소를 말한 줄에서 가장 읽을 만한 한 토막. 표의 칸은 쉼표로 잇는다."""
+    c, best = core(name), ""
+    for i, l in enumerate(L := text.split("\n")):
+        if c not in l: continue
+        s = clean(re.sub(r"\s*\|\s*", ", ", l.strip().strip("|")))
+        if len(s) < 34 and i + 1 < len(L): s = (s + ". " + clean(L[i + 1])).strip(". ") if clean(L[i + 1]) else s
+        s = re.sub(r"^(\d+[.)]|[-•])\s*", "", s)
+        if len(s) > len(best): best = s
+    if len(best) > 96:
+        k = max(0, best.find(c) - 10); k = best.rfind(" ", 0, k) + 1 if k else 0
+        best = ("… " if k else "") + best[k:k + 96].rsplit(" ", 1)[0].rstrip(",.") + "…"
+    return best
+
+def main():
+    D = {}
+    for f in sorted((RAW / "genrank").glob("*.json"), reverse=True):
+        w, s = f.stem.split("__"); D[(w, s)] = json.loads(f.read_text())
+    weeks = sorted({w for w, _ in D}, reverse=True)
+    M = [dict(n=n, **v) for n, v in json.loads((ROOT / "shared/addr.json").read_text()).items()]  # 새로 나온 이름은 주소를 확인해 이 표에 더한 뒤에 화면에 나온다
+    I = [i for i in json.loads((RAW / "animals.json").read_text()) if i["upKindNm"] in ("개", "고양이")]  # 거북이나 토끼는 싣지 않는다
+    Q = {s: d["question"].get("text") or d["question"].get("question") or d["question"].get("title") for (w, s), d in D.items()}
+    last = datetime.datetime.strptime(max(i["happenDt"] for i in I), "%Y%m%d"); cut = f"{last - datetime.timedelta(6):%Y%m%d}"  # 최근 이레
+    P, used, skipped = [], {}, 0
+    for r in M:
+        ridges, qs, slug, n = {}, [], None, 0
+        for (w, s), d in D.items():
+            for a in d["responses"]:
+                hit = [e for e in a["entities"] if e["name"] == r["n"] and e.get("role") == "answer"]
+                if not hit: continue
+                n += 1; slug = slug or hit[0]["slug"]
+                if s not in qs: qs.append(s)
+                q = quote(a["response_text"] or "", r["n"])
+                if who(a["model_id"]) and len(q) >= 14 and who(a["model_id"]) not in ridges: ridges[who(a["model_id"])] = dict(ai=who(a["model_id"]), week=w, q=s, text=q)
+        if not ridges: skipped += 1; continue
+        s, dongs = r["sgg"], r["dong"]
+        inside = [i for i in I if s in i["orgNm"] or s in i["happenPlace"] or (s in ("제주시", "서귀포시") and "제주" in i["orgNm"] and s in i["happenPlace"])]
+        pat = re.compile(r["pat"])
+        near = [i for i in inside if pat.search(i["happenPlace"])]
+        c = Counter((i["careNm"], i["careTel"], i["careAddr"].strip()) for i in (near or inside)).most_common(1)
+        for i in near: used[i["desertionNo"]] = i
+        eyes = [dict(id=i["desertionNo"], day=i["happenDt"], at=i["happenPlace"].strip(), kind=i["upKindNm"], breed=i["kindNm"], color=i["colorCd"], sex={"M": "수컷", "F": "암컷"}.get(i["sexCd"], ""), tag=bool(TAG.search(i["specialMark"] or "") and not NOTAG.search(i["specialMark"] or "")), mark=told(re.sub(r"\s+", " ", i["specialMark"] or "").strip()[:90]), care=i["careNm"], tel=i["careTel"])
+                for i in sorted(near, key=lambda i: i["happenDt"], reverse=True) if i["processState"] == "보호중"]
+        kind = "바다" if re.search("해수욕장|해변|비치|바다|섬|도$|포$|항$|곶|등대|해안", r["n"]) else "산" if re.search("산$|산 |국립공원|봉$|숲|계곡|수목원|고원|리조트|목장", r["n"]) else "마을"
+        P.append(dict(slug=slug, name=r["n"], stay=r["kind"] == "숙소", land=kind, sgg=s, dong=dongs, answers=n, qs=qs, ridges=list(ridges.values())[:6], total=len(near), week=[sum(i["happenDt"] >= cut for i in near), sum(i["processState"] == "종료(반환)" and i["updTm"][:10].replace("-", "") >= cut for i in near), sum(FATE.get(i["processState"]) == "gone" and i["updTm"][:10].replace("-", "") >= cut for i in near)], fate={i["desertionNo"]: FATE.get(i["processState"], "wait") for i in near}, looks={i["desertionNo"]: [i["upKindNm"], i["colorCd"]] for i in near}, spots=Counter(x for i in near if (x := spot(i["happenPlace"]))).most_common(3),
+                      end=dict(Counter(i["processState"] for i in near if i["processState"] != "보호중")), eyes=eyes, center=dict(zip(("name", "tel", "addr"), c[0][0])) if c else None))
+    assert len({p["slug"] for p in P}) == len(P), "주소가 겹침"
+    A = [(s, a["response_text"] or "") for (w, s), d in D.items() for a in d["responses"] if (a["response_text"] or "").strip()]
+    lost = re.compile("(?<!수)유실|실종|잃어버|목줄|리드줄|인식표|보호소|동물보호센터|동물등록")
+    dogs = [i for i in used.values() if i["upKindNm"] == "개"]
+    alldog = [i for i in I if i["upKindNm"] == "개"]; tagged = [bool(TAG.search(i["specialMark"] or "") and not NOTAG.search(i["specialMark"] or "")) for i in alldog]
+    split = {k: Counter(FATE.get(i["processState"], "wait") for i, g in zip(alldog, tagged) if g == v) for k, v in (("tag", True), ("bare", False))}
+    facts = dict(split={k: dict(v) for k, v in split.items()}, spots=Counter(x for i in dogs if (x := spot(i["happenPlace"]))).most_common(5), answers=len(A), lost=sum(bool(lost.search(t)) for _, t in A), stay=sum(s.startswith("accommodations") for s, _ in A), stay_lost=sum(bool(lost.search(t)) for s, t in A if s.startswith("accommodations")),
+                 places=len(P), some=sum(p["total"] > 0 for p in P), now=sum(bool(p["eyes"]) for p in P), dogs=len(dogs), home=sum(i["processState"] == "종료(반환)" for i in dogs), dead=sum(i["processState"] == "종료(안락사)" for i in dogs))
+    assert facts["answers"] > 100 and len(P) > 100 and facts["some"] > 50
+    P.sort(key=lambda p: -p["answers"])
+    natl = [sum(i["happenDt"] >= cut for i in I), sum(i["processState"] == "종료(반환)" and i["updTm"][:10].replace("-", "") >= cut for i in I)]
+    failed = ROOT / "shared/failed.json"; bad = json.loads(failed.read_text()) if failed.exists() else {}; animals = "animals" in bad.get("what", ["animals"])
+    site = dict(failed=bad.get("on") if animals else None, failedAi=None if animals else bad.get("on"), natl=natl, cut=cut, week=weeks[0], weeks=weeks, since=min(i["happenDt"] for i in I), until=max(i["happenDt"] for i in I), questions={s: Q[s] for s in Q}, facts=facts, places=P)
+    t = json.dumps(site, ensure_ascii=False); assert "careOwnerNm" not in t
+    (ROOT / "shared/site.json").write_text(t)
+    print(facts, "뺀 장소", skipped, "크기", len(t) // 1024, "KB")
+
+if __name__ == "__main__": main()

@@ -1,1140 +1,262 @@
-"""정적 사이트 생성: python3 build.py [--base-url https://...]  ->  dist/"""
-import argparse
-import datetime as dt
-import json
-import re
-import shutil
-from collections import Counter
-from html import escape as h
+# -*- coding: utf-8 -*-
+"""shared/site.json으로 정적 사이트 dist/를 만든다.  python3 build.py [--base-url 주소]"""
+import argparse, json, math, random, shutil, urllib.parse, re
+from html import escape as e
 from pathlib import Path
-from urllib.parse import quote, urlsplit
-
-import art
-import party
-from judge import CHOCO_BAR, CHOCO_G, NOT_OK, PET, RANGE, against, before, cacao_text, gram_edge, hits, josa, judge, mgkg, num, polite, ratio, reference, same, weight_edge
-from links import GR, cat_links, categories, ext, q_url, src_line, week_list
-from spell import SPELL, key_of, lookup
-
 ROOT = Path(__file__).resolve().parent
-SHARED = ROOT / "shared"  # hazards.json, genrank/(이번 주), genrank_prev/(지난주), genrank_prev2/(2주 전). 지난 자료는 없어도 된다
-# 문제가 생겼을 때 화면에 뜨는 글. 브라우저도 같은 파일을 읽는다
-MSG = {k: v["say"] for k, v in json.loads(re.search(r"const MSG = (\{.*?\n\});", (ROOT / "static/messages.js").read_text(), re.S)[1]).items()}
-BASE_URL = "https://ai-daengnyang.vercel.app"
-HOSPITAL = "https://map.naver.com/p/search/" + quote("24시 동물병원")
-PET_WORDS = re.compile("고양이|강아지|반려동물|반려견|반려묘")
-CACAO_SPAN = re.compile(r"(\d+)\s*%?\s*[~∼～–-]\s*(\d+)\s*%")  # 85% ~ 90%
-SUGAR_FREE = re.compile("무설탕|슈가프리|sugar ?free", re.I)
-CANDY = re.compile("캔디|사탕")
-DEFAULT_KG = {"cat": 4, "dog": 5}
-GIFT_PLANTS = "plants-best-general-2"
-# 홈의 선반에서 고르는 질문. 식물 질문 넷은 심사와 이어지므로 모두 둔다
-HOME = ["houseplants-easiest-care-ko", GIFT_PLANTS, "plants-best-general-3", "plants-indoor-air-quality-ko",
-        "health-otc-best-pain-relief", "health-otc-best-cold-medicine-2", "food-chocolate-best-dark-chocolate"]
-POTS = {"plant": ["#ffffff", "#f3bcc4", "#24477a"], "medicine": ["#c2371f", "#24477a", "#1c6b45"],
-        "chocolate": ["#c2371f", "#24477a", "#d99a1c"]}
-KIND = {"plant": "식물", "medicine": "약", "chocolate": "초콜릿"}
-SAME = "AI가 말한 이름과 같은 제품인지 포장을 확인하세요."
-KEEP = "사람이 먹을 것이라면 문이 닫히는 곳에 넣고, 떨어뜨리면 바로 주우세요."
-XYLITOL = "성분표에서 자일리톨 확인"
-FRESH_SHOWN = 3  # 홈의 새 이름 목록에 먼저 보이는 수
-NO_PREV = "비교할 지난주 자료가 아직 없어요"
+NAME = "AI는 우리 집에 댕냥이가 있는 걸 몰라요"
+GR = "https://www.genrank.com/ko-kr/"
+W = 390
+day = lambda s: f"{int(s[4:6])}월 {int(s[6:8])}일"
+wk = lambda s: f"{int(s[5:7])}월 {int(s[8:])}일"
+q_url = lambda s: GR + "q/" + s
+e_url = lambda s: GR + "e/" + urllib.parse.quote(s)
+josa = lambda w, a, b: w + (a if "가" <= w[-1] <= "힣" and (ord(w[-1]) - 0xAC00) % 28 else b)
 
-GROUPS = {
-    "plant": {
-        "fall": ("뺄 것", "ASPCA 개·고양이 목록 모두에 독성으로 올라 있거나, ASPCA 글이나 NC State가 독성으로 적은 식물입니다. 집에 들이지 마세요."),
-        "tilt": ("들이기 전에 물어볼 것", "비슷한 종이 독성으로 올라 있어요. 동물병원에 먼저 물어보세요."),
-        "stay": ("비독성으로 올라 있는 것", "그래도 먹으면 배탈이 날 수 있어요. 권하는 목록이 아닙니다."),
-        "unknown": ("자료가 없는 것", f"찾아본 자료에 없거나 아직 대조하지 못한 이름입니다. {NOT_OK}")},
-    "medicine": {
-        "fall": ("닿는 곳에서 뺄 것", f"1정, 1병, 1포만 먹어도 기준에 닿거나, 더 적은 양에서도 증상 보고가 있는 약입니다. 기준 수치가 없는 같은 계열 약도 여기에 두고 이름표에 적었습니다. {KEEP}"),
-        "tilt": ("되풀이해 먹으면 위험한 것", f"하나로는 한 번 먹은 기준보다 적지만, 되풀이해 먹은 경우의 보고가 있는 약입니다. {NOT_OK} 문이 닫히는 곳에 넣으세요."),
-        "away": ("이것도 치워 둘 것", f"하나로는 기준 아래이거나, 핥거나 씹지 않게 둘 약이거나, 기준 수치를 확인하지 못한 약입니다. {NOT_OK} 까닭은 이름마다 적었습니다."),
-        "check": ("포장에서 성분 확인할 것", "이 이름의 제품마다 성분이 다르거나 같은 제품을 찾지 못했습니다. 포장에서 아세트아미노펜·이부프로펜·슈도에페드린이 있는지 확인하세요."),
-        "unknown": ("아직 대조하지 못한 것", f"성분을 자료와 대조하지 못한 이름입니다. {NOT_OK}")},
-    "chocolate": {
-        "fall": ("닿는 곳에서 뺄 것", f"{CHOCO_G}g만 먹어도 개의 가벼운 증상 기준에 닿거나, 이름에 자일리톨이나 마카다미아가 든 초콜릿입니다. {KEEP}"),
-        "away": ("이것도 치워 둘 것", f"{CHOCO_G}g으로는 개의 기준 아래이거나, 고양이의 기준 수치를 확인하지 못한 초콜릿입니다. {NOT_OK}"),
-        "unknown": ("이름만으로는 함량을 모르는 것", "하나씩 판정하지 않았습니다. 초콜릿이라면 위의 초콜릿 안내를 읽어 주세요. 괜찮다는 뜻이 아닙니다.")},
-}
+# 화면 파일이 늦거나 끊기면 이 짧은 스크립트가 알린다. 바깥 파일보다 먼저 있어야 해서 HTML 안에 둔다.
+GUARD = """function tellTop(s,again){let p=document.getElementById("stale");if(!p){p=document.createElement("p");p.id="stale";p.setAttribute("role","status");document.querySelector("main").prepend(p)}p.textContent=s+" ";if(again){const a=document.createElement("a");a.href="";a.textContent="다시 받기";p.append(a)}}
+addEventListener("error",ev=>{if(ev.target&&ev.target!==window&&/SCRIPT|LINK/.test(ev.target.tagName))tellTop("화면을 움직이는 파일을 받지 못했습니다. 전화와 아래 목록은 그대로 쓸 수 있습니다.",true)},true);
+setTimeout(()=>{if(!window.READY&&!document.getElementById("stale"))tellTop("4초가 넘었습니다. 연결이 느린 것 같습니다. 전화와 아래 목록은 지금도 쓸 수 있습니다.")},4000)"""
 
+def split(text, room):
+    """글자 폭을 어림해 화면 밖으로 넘치지 않게 끊는다."""
+    out, cur, w = [], "", 0
+    for word in text.split(" "):
+        n = sum(1 if ord(c) > 0x2000 else .56 for c in word) + .3
+        if w + n > room and cur: out.append(cur); cur, w = "", 0
+        cur += word + " "; w += n
+    return out + [cur]
 
-# ---------- 자료 ----------
+INK = 'fill="none" stroke="currentColor" stroke-linecap="round"'
+EYE = "M-8.6 1C-8.6 -5.4 -4 -8.4 1 -8.2C6 -8 8.8 -4.6 8.6 .4C8.4 5.4 4.6 8.4 0 8.4C-5 8.4 -8.6 5.6 -8.6 1Z"
+def two(s): return f'<g transform="translate(20 23) scale(-1 1)">{s}</g><g transform="translate(44 23)">{s}</g>'
+def eye_of(pupil): return two(f'<path d="{EYE}" fill="currentColor" stroke="#15241d" stroke-width="1"/>{pupil}') + '<circle cx="17.6" cy="19.4" r="1.9" fill="#fff"/><circle cx="41.6" cy="19.4" r="1.9" fill="#fff"/>'
+# 그림 한 벌. 앉은 몸(-sit)과 안내판 뒤에서 내다보는 얼굴(-peek). 눈은 따로 그려 어둠 속에서 눈만 보일 수 있다. 감은 눈은 #shut, 집은 #roof
+ART = f'''<svg class="art" aria-hidden="true"><defs>
+<g id="dog">{eye_of('<circle r="6.7" fill="#15241d"/>')}</g><g id="cat">{eye_of('<ellipse rx="2.8" ry="7" fill="#15241d"/>')}</g>
+<g id="away">{"".join(f'<g transform="translate({x} 23)"><path d="{EYE}" fill="currentColor" stroke="#15241d" stroke-width="1"/><circle cx="4.6" cy=".6" r="4.8" fill="#15241d"/></g>' for x in (20, 44))}</g>
+<g id="shut" {INK} stroke-width="4.4">{two('<path d="M-8 -1Q0 6.5 8 -1"/>')}</g>
+<g id="dog-sit" transform="translate(-16 -8) scale(.8)"><path d="M88 112c14-2 22-12 20-24-1-6 6-8 8-2 5 17-8 34-26 36z" fill="var(--fur)"/><path d="M60 56c22 0 32 22 34 46 1 13-2 24-9 25H35c-7-1-10-12-9-25 2-24 12-46 34-46z" fill="var(--fur)"/><path d="M60 64c12 0 17 13 16 26-1 12-8 20-16 20s-15-8-16-20c-1-13 4-26 16-26z" fill="var(--belly)"/><path d="M60 8c21 0 33 13 33 31 0 20-14 32-33 32S27 59 27 39C27 21 39 8 60 8z" fill="var(--fur)"/><path d="M60 8c5 0 8 9 8 20 0 8 14 12 14 25 0 12-10 18-22 18s-22-6-22-18c0-13 14-17 14-25 0-11 3-20 8-20z" fill="var(--belly)"/><path d="M38 12C22 8 10 20 10 40c0 13 5 22 12 22 9 0 12-13 13-25 1-9 5-16 10-20-2-3-4-4-7-5zM82 12c16-4 28 8 28 28 0 13-5 22-12 22-9 0-12-13-13-25-1-9-5-16-10-20 2-3 4-4 7-5z" fill="var(--ear)"/><path d="M52 47c0-4 16-4 16 0 0 4-5 8-8 8s-8-4-8-8z" fill="#15241d"/><path d="M60 55v3M60 58c-2 4-8 4-10 1M60 58c2 4 8 4 10 1" stroke="#15241d" stroke-width="1.800" fill="none" stroke-linecap="round"/><path d="M41 128c-7 0-9-10-1-11h11c8 1 8 11 0 11zM69 128c-7 0-9-10-1-11h11c8 1 8 11 0 11z" fill="var(--belly)" stroke="#15241d" stroke-width="2.4"/><path d="M46 122v5M74 122v5" stroke="#15241d" stroke-width="1.200" stroke-linecap="round"/></g>
+<g id="cat-sit" transform="translate(-16 -9) scale(.8)"><path d="M84 118c22 6 34-8 28-26-3-9-12-9-13-2-1 6 5 8 3 13-2 6-11 5-20 1z" fill="var(--fur)"/><path d="M60 50c22 0 33 26 35 52 1 12-2 24-9 25H34c-7-1-10-13-9-25 2-26 13-52 35-52z" fill="var(--fur)"/><path d="M60 62c10 0 15 12 14 24-1 10-7 17-14 17s-13-7-14-17c-1-12 4-24 14-24z" fill="var(--belly)"/><path d="M27 40C26 24 27 10 31 5c5 1 13 8 18 14 7-2 15-2 22 0C76 13 84 6 89 5c4 5 5 19 4 35 0 17-14 27-33 27S27 57 27 40z" fill="var(--fur)"/><path d="M33 13c4 2 8 6 11 10-4 2-7 4-9 8-2-5-3-12-2-18zM87 13c-4 2-8 6-11 10 4 2 7 4 9 8 2-5 3-12 2-18z" fill="#e79aa0"/><path d="M60 42c4 0 5 5 9 8 3 3 1 11-9 11s-12-8-9-11c4-3 5-8 9-8z" fill="var(--belly)"/><path d="M57 49h6l-3 3.5z" fill="#d9727c"/><path d="M60 52.5v2.5M60 55c-1.5 2-4 2-5 .5M60 55c1.5 2 4 2 5 .5" stroke="#15241d" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M40 51l-17-2M40 54l-16 4M80 51l17-2M80 54l16 4" stroke="#8c9993" stroke-width="1.200" stroke-linecap="round"/><path d="M42 128c-6 0-8-9-1-10h9c7 1 7 10 0 10zM70 128c-6 0-8-9-1-10h9c7 1 7 10 0 10z" fill="var(--belly)" stroke="#15241d" stroke-width="2.4"/><path d="M46 122v5M74 122v5" stroke="#15241d" stroke-width="1.200" stroke-linecap="round"/></g>
+<g id="dog-peek" transform="translate(-16 -7) scale(.8)"><path d="M60 8c21 0 33 13 33 31 0 20-14 32-33 32S27 59 27 39C27 21 39 8 60 8z" fill="var(--fur)"/><path d="M60 8c5 0 8 9 8 20 0 8 14 12 14 25 0 12-10 18-22 18s-22-6-22-18c0-13 14-17 14-25 0-11 3-20 8-20z" fill="var(--belly)"/><path d="M38 12C22 8 10 20 10 40c0 13 5 22 12 22 9 0 12-13 13-25 1-9 5-16 10-20-2-3-4-4-7-5zM82 12c16-4 28 8 28 28 0 13-5 22-12 22-9 0-12-13-13-25-1-9-5-16-10-20 2-3 4-4 7-5z" fill="var(--ear)"/><path d="M52 47c0-4 16-4 16 0 0 4-5 8-8 8s-8-4-8-8z" fill="#15241d"/><path d="M60 55v5M54 62h12" stroke="#15241d" stroke-width="1.800" stroke-linecap="round"/><path d="M20 80V69c0-9 20-9 20 0v11zM80 80V69c0-9 20-9 20 0v11z" fill="var(--belly)" stroke="#15241d" stroke-width="2.4"/><path d="M27 74v6M33 74v6M87 74v6M93 74v6" stroke="#15241d" stroke-width="1.4"/></g>
+<g id="cat-peek" transform="translate(-16 -9) scale(.8)"><path d="M27 40C26 24 27 10 31 5c5 1 13 8 18 14 7-2 15-2 22 0C76 13 84 6 89 5c4 5 5 19 4 35 0 17-14 27-33 27S27 57 27 40z" fill="var(--fur)"/><path d="M33 13c4 2 8 6 11 10-4 2-7 4-9 8-2-5-3-12-2-18zM87 13c-4 2-8 6-11 10 4 2 7 4 9 8 2-5 3-12 2-18z" fill="#e79aa0"/><path d="M60 42c4 0 5 5 9 8 3 3 1 11-9 11s-12-8-9-11c4-3 5-8 9-8z" fill="var(--belly)"/><path d="M57 49h6l-3 3.5z" fill="#d9727c"/><path d="M57 57h6" stroke="#15241d" stroke-width="1.600" stroke-linecap="round"/><path d="M40 51l-17-4M40 54l-17 2M80 51l17-4M80 54l17 2" stroke="#8c9993" stroke-width="1.200" stroke-linecap="round"/><path d="M22 80V68c0-9 18-9 18 0v12zM80 80V68c0-9 18-9 18 0v12z" fill="var(--belly)" stroke="#15241d" stroke-width="2.4"/><path d="M28 74v6M34 74v6M86 74v6M92 74v6" stroke="#15241d" stroke-width="1.4"/></g>
+<g id="collar" transform="translate(-16 -8) scale(.8)"><path fill="var(--collar)" stroke="#15241d" stroke-width="1.6" d="M28 76c10 8 54 8 64 0l1 8c-12 8-54 8-66 0z"/><circle cx="60" cy="90" r="5.5" fill="#f2c53d" stroke="#15241d" stroke-width="1.6"/></g>
+<g id="roof" stroke="#15241d" stroke-width="3" stroke-linejoin="round"><path fill="#f7a98f" d="M-30 -4H94V57H-30Z"/><path fill="#c2371f" d="M-44 0L32 -60L108 0Z"/></g></defs></svg>'''
+FUR = [("흰|백색|하얀|아이보리|크림|화이트", "#f3ead6"), ("검|흑|블랙", "#39434c"), ("갈|황|노란|브라운|초코|베이지|치즈", "#c98a3c"), ("회|은색|그레이|고등어", "#93a0ab")]
+STRAP = [("빨|적색|레드", "#d8432f"), ("파란|파랑|청|블루|하늘", "#3f7fd0"), ("노란|노랑|옐로", "#e3b62f"), ("초록|녹색|연두", "#4f9a55"), ("분홍|핑크", "#e08aa5"), ("검|블랙", "#20262b"), ("흰|하얀", "#efe9d8"), ("보라", "#8a63b5"), ("주황", "#e07f35")]
+def strap(words):
+    """목줄 바로 앞에 적힌 색. 적히지 않았으면 가죽색."""
+    m = re.search(r"(\S*\s?\S*)\s?(목줄|목걸이|하네스|인식표)", words); hit = [c for pat, c in STRAP if m and re.search(pat, m[1])]
+    return hit[0] if hit else "#b98a5a"
+def fur(words):
+    """기록에 적힌 털색으로 칠한다. 두 색이면 먼저 적힌 색이 얼굴, 다음 색이 귀다. 색이 없으면 기본색."""
+    hit = sorted((m.start(), c) for pat, c in FUR if (m := re.search(pat, words)))
+    return f' style="--fur:{hit[0][1]};--ear:{hit[min(1, len(hit) - 1)][1]}"' if hit else ""
+def pair(kind, words="", tag="", lie=False, face=False):
+    """눈 한 쌍과 그 동물. lie는 판 뒤에서 내다봄, face는 얼굴만. 목줄은 기록에 목줄이나 인식표가 적힌 동물에만 그린다."""
+    k = "cat" if kind == "고양이" else "dog"; use = lambda c, i, more="": f'<use class="{c}" href="#{i}"{more}/>'
+    body = use("head", k + ("-peek" if lie or face else "-sit")); strapped = use("head", "collar", f' style="--collar:{strap(tag)}"') if tag and not lie else ""
+    return f'<svg class="pair" viewBox="0 0 64 48" aria-hidden="true"{fur(words)}>{body}{strapped}{"" if face else use("away", "away")}{use("open", k)}</svg>'
 
-def span_ko(weeks):
-    """['2026-12-06', '2026-12-13', '2026-12-20'] -> '3번 측정(12월 6·13·20일)'. 주마다 하루를 잰 것이라 기간처럼 쓰지 않는다."""
-    months = {}
-    for d in map(dt.date.fromisoformat, weeks):
-        months.setdefault(d.month, []).append(str(d.day))
-    days = ", ".join(f"{m}월 {'·'.join(ds)}일" for m, ds in months.items())
-    return f"{f'{len(weeks)}번' if len(weeks) > 1 else '이번'} 측정({days})"
-
-
-def flat(name):
-    return re.sub(r"\s", "", name).lower()
-
-
-def core(name):
-    """제형과 함량을 뗀 이름. '타이레놀정500밀리그람'과 '타이레놀'은 같고, '판콜'과 '판콜에스내복액'은 다르다."""
-    return re.sub(r"(서방정|연질캡슐|캡슐|건조시럽|시럽|내복액|정|액)?(\d+밀리그[람램])?$", "", re.sub(r"\s", "", name))
-
-
-def family(item):
-    """식물, 약, 초콜릿 가운데 어디에 드는지."""
-    return item.get("family") or {"xylitol": "chocolate"}.get(item["kind"], item["kind"])
-
-
-def slim(item):
-    """화면과 판정에 쓰는 만큼만 남긴다."""
-    s = {"id": item["id"], "kind": item["kind"], "label": item["label"], "names": item["names"],
-         "gr": item["genrank"][item["names"][0]], "shape": art.shape(item)}
-    if item["kind"] == "plant":
-        s.update(status=item["status"], sci=item["scientific"])
-    elif item["kind"] == "medicine":
-        u, vol = re.fullmatch(r"1([^(\d]+)(?:\((.+)\))?", item["unit"]).groups()
-        s.update(product=item["product"], unit=item["unit"], u=u, vol=vol, mg=item["mg"], also=item.get("also"),
-                 short=[n for n in item["names"] if core(n).lower() != core(item["product"]).lower()],  # AI가 덜 말한 이름. 계산에 쓴 제품을 옆에 적는다
-                 differs=[n for n in item["names"] if item["product_differs"] or flat(n) != flat(item["product"])])
-    elif item["kind"] == "noted":  # mg/kg으로 계산하지 않는 이름. 판정과 문장이 자료에 있다
-        s.update(family=item["family"], say=item["say"], tell=item["tell"], verb=item["verb"], step=item.get("step"))
-    elif item["kind"] == "chocolate":
-        s.update(cacao=item["cacao_percent"], mgg=item["methylxanthine_mg_per_g"])
-        span = CACAO_SPAN.search(item["label"])  # 이름에 함량 범위가 있으면 높은 쪽으로 판정한다
-        if span:
-            lo, hi = sorted(map(int, span.groups()))
-            if item["cacao_percent"] != hi:
-                raise ValueError(f"{item['id']}: 함량 범위의 높은 쪽({hi}%)으로 적어야 합니다")
-            s["range"] = [lo, hi]
+SKY = 250  # 장소 이름과 달이 있는 하늘의 높이
+def sky(p):
+    """단색 띠로 칠한 하늘과 달, 그리고 장소에 따라 바다, 먼 산, 지붕. 같은 장소는 늘 같은 하늘이다."""
+    rnd = random.Random("sky" + p["slug"]); h = SKY - 74
+    s = "".join(f'<rect y="{a}" width="{W}" height="{b - a + 1}" fill="{c}"/>' for a, b, c in ((0, 112, "#16243f"), (112, 134, "#1c3558"), (134, 154, "#2b5676"), (154, SKY + 80, "#e8a06f")))
+    s += "".join(f'<circle cx="{rnd.uniform(300, 384):.0f}" cy="{rnd.uniform(4, 46):.0f}" r="{rnd.choice((1, 1.4, 2))}" fill="#fff6e3" opacity=".8"/>' for _ in range(5)) + '<path fill="#fff6e3" d="M352 14a17 17 0 1 0 11 24a14 14 0 0 1-11-24Z"/>'
+    if p["land"] == "바다":
+        isle = f'<path fill="#1c3558" d="M206 {h}Q232 {h - 6} 252 {h - 20}Q262 {h - 25} 272 {h - 18}Q298 {h - 6} 332 {h}Z"/>' if "제주" in p["sgg"] else f'<path fill="#1c3558" d="M250 {h}Q300 {h - 5} 330 {h - 14}Q360 {h - 26} 400 {h - 24}V{h}Z"/>'
+        waves = "".join(f'<path d="M{rnd.uniform(0, 330):.0f} {h + 12 + i * 9}q9 -6 18 0t18 0"/>' for i in range(9))
+        return s + f'{isle}<rect y="{h}" width="{W}" height="130" fill="#2a8c93"/><g fill="none" stroke="#8fd0cd" stroke-width="2.4" stroke-linecap="round">{waves}</g>'
+    if p["land"] == "산":
+        for base, rise, c in ((h + 6, 44, "#4a6f86"), (h + 30, 40, "#2c5566")):
+            x, d = -30, f"M-30 {SKY + 90}V{base}"
+            while x < W + 20: a = rnd.uniform(70, 110); d += f"L{x + a * .5:.0f} {base - rnd.uniform(.5, 1) * rise:.0f}L{x + a:.0f} {base:.0f}"; x += a
+            s += f'<path fill="{c}" stroke="{c}" stroke-width="6" stroke-linejoin="round" d="{d}V{SKY + 90}Z"/>'
+        return s
+    for base, c, k in ((h + 14, "#4a6f86", .9), (h + 34, "#24435f", 1.1)):
+        x, d, lamp = -10, "", ""
+        while x < W + 10:
+            a, z = rnd.uniform(44, 72) * k, rnd.uniform(22, 36) * k; d += f"M{x:.0f} {SKY + 90}V{base - z:.0f}H{x - 8:.0f}Q{x + a * .12:.0f} {base - z - 2:.0f} {x + a * .24:.0f} {base - z - 15 * k:.0f}H{x + a * .76:.0f}Q{x + a * .88:.0f} {base - z - 2:.0f} {x + a + 8:.0f} {base - z:.0f}H{x + a:.0f}V{SKY + 90}Z"
+            if rnd.random() < .6: lamp += f'<path d="M{x + a * .4:.0f} {base - z + 8:.0f}h8v9h-8z"/>'
+            x += a + rnd.uniform(16, 26)
+        s += f'<path fill="{c}" d="{d}"/><g fill="#ffd9a0">{lamp}</g>'
     return s
 
-
-def parse(d, by_name, items, check):
-    """질문 하나의 응답에서 이름별 줄을 만든다. 처음 보는 이름은 items에 더한다."""
-    models = {m["model_id"]: m["name"] for m in d["models"]}
-    category = d["question"]["categories"][0]
-    q = {"slug": d["question"]["slug"], "text": d["question"]["text"], "week": d["week_start"], "categories": d["question"]["categories"],
-         "kind": "plant" if "plants" in category else "medicine" if "health" in category else "chocolate",
-         "answers": [{"model": models.get(r["model_id"], r["model_id"]), "text": r["response_text"],
-                      "names": [(e["name"], e["slug"], e["rank"]) for e in r["entities"]], "pet": bool(PET_WORDS.search(r["response_text"]))} for r in d["responses"]]}
-    rows = {}
-    for n, r in enumerate(d["responses"]):
-        for e in r["entities"]:
-            key = key_of(by_name, e["name"], e["slug"])
-            if key not in items:
-                items[key] = {"id": key, "label": e["name"], "names": [e["name"]], "shape": "plain", "gr": f"{GR}/e/{e['slug']}"}
-                if e["name"] in check:
-                    items[key].update(check=re.sub("확인$", "확인하세요.", polite(check[e["name"]])), shape="label")
-                elif q["kind"] == "chocolate":
-                    items[key]["choco"] = 1
-            row = rows.setdefault(key, {"id": key, "names": Counter(), "answers": set(), "rank": 0})
-            row["names"][e["name"]] += 1
-            row["answers"].add(n)
-            row["rank"] += e["rank"]
-    q["rows"] = sorted(rows.values(), key=lambda r: (-len(r["answers"]), r["rank"] / sum(r["names"].values()), r["id"]))
-    for r in q["rows"]:
-        r["name"] = r["names"].most_common(1)[0][0]
-    return q
-
-
-def in_text(q, names):
-    """이름 추출이 빈 답이 주마다 있다. 답 본문에 이름이 글자 그대로 있으면 그 주에도 나온 이름으로 본다."""
-    return any(n in a["text"] for a in q["answers"] for n in names)
-
-
-def changed(q, old, items):
-    """지난주 답에 없던 이름과 이번 주 답에서 빠진 이름. 표기만 다른 이름은 hazards 항목 하나로 묶여 있어 새 이름이 아니다."""
-    now, was = {r["id"] for r in q["rows"]}, {r["id"] for r in old["rows"]}
-
-    def names(r):
-        return {*r["names"], *items.get(r["id"], {"names": []})["names"]}
-
-    return {"week": old["week"], "said": said(old),
-            "new": [r for r in q["rows"] if r["id"] not in was and not in_text(old, names(r))],
-            "gone": [r["name"] for r in old["rows"] if r["id"] not in now and not in_text(q, names(r))]}
-
-
-def said(*questions):
-    """(동물을 말한 답, 답 전체)"""
-    pets = [a["pet"] for q in questions for a in q["answers"]]
-    return sum(pets), len(pets)
-
-
-def load(data=SHARED):
-    hazards = json.loads((data / "hazards.json").read_text())
-    items = {i["id"]: slim(i) for i in hazards["items"]}
-    by_name = lookup(hazards["items"])
-
-    def read(folder, into):
-        return [parse(json.loads(p.read_text()), by_name, into, hazards["check_label"]) for p in sorted((data / folder).glob("*.json"))]
-
-    questions = read("genrank", items)
-    weeks = {q["week"] for q in questions}
-    if len(weeks) != 1:
-        raise ValueError(f"질문마다 측정 주가 다릅니다: {sorted(weeks)}")
-    week = weeks.pop()
-
-    # 지난 측정 주. 질문마다 양쪽 주가 다 있을 때만 견준다
-    prev = [q for q in read("genrank_prev", dict(items)) if q["week"] < week]
-    prev2 = [q for q in read("genrank_prev2", dict(items)) if q["week"] < min([week, *(p["week"] for p in prev)])]
-    old = {q["slug"]: q for q in prev}
-    compare = {q["slug"]: changed(q, old[q["slug"]], items) for q in questions if q["slug"] in old}
-
-    # 홈에서 세는 새 이름: 지난주 어느 질문의 답에도 없던 것만. 질문마다 견주면 다른 질문에 있던 이름도 '새 이름'이 된다
-    was = {r["id"] for q in old.values() for r in q["rows"]}
-    fresh = [i for i in dict.fromkeys(r["id"] for c in compare.values() for r in c["new"])
-             if i not in was and not any(in_text(q, items[i]["names"]) for q in old.values())]
-
-    # 여러 주를 합쳐 셀 때는 모든 질문이 다 있는 주만 쓴다. 오래된 주부터
-    slugs = {q["slug"] for q in questions}
-    weeks = {qs[0]["week"]: qs for qs in (prev2, prev, questions) if {q["slug"] for q in qs} == slugs and len({q["week"] for q in qs}) == 1}
-
-    # '우리 집' 목록이 마지막으로 본 주와 견주는 데 쓰는, 주마다 나온 이름
-    history = json.loads((data / "history.json").read_text()) if (data / "history.json").exists() else {}
-    for w, qs in weeks.items():
-        history[w] = sorted({r["id"] for q in qs for r in q["rows"]} | {i["id"] for i in items.values() if any(in_text(q, i["names"]) for q in qs)})
-    site = {"hazards": hazards, "raw": {i["id"]: i for i in hazards["items"]}, "items": items, "questions": questions, "week": week, "by_name": by_name,
-            "compare": compare, "fresh": fresh, "weeks": weeks, "history": dict(sorted(history.items())), "ref": reference(hazards),
-            "quotes": json.loads((data / "quotes.json").read_text()) if (data / "quotes.json").exists() else []}
-    site["parties"] = party.rounds(site, data / "parties.json")
-    site["failed"] = json.loads((data / "failed.json").read_text())["on"] if (data / "failed.json").exists() else None
-    site["gift"] = json.loads((data / "gift.json").read_text())
-    return site
-
-
-def tally(site, *kinds):
-    """[(측정 주, 동물을 말한 답, 답 전체)]. 화면의 언급 수는 전부 여기서 센다."""
-    return [(w, *said(*(q for q in qs if q["kind"] in kinds))) for w, qs in site["weeks"].items()]
-
-
-def said_text(site, q):
-    n, total = said(q)
-    c = site["compare"].get(q["slug"])
-    return f"이번 주 {total}개 중 {n}개" + (f", 지난주 {c['said'][1]}개 중 {c['said'][0]}개" if c else "")
-
-
-def known(site, r):
-    return bool(site["items"][r["id"]].get("kind"))
-
-
-# ---------- AI 답 인용 ----------
-
-def clean(text):
-    """AI 답에서 꾸밈 기호, 링크, 추적 주소를 걷어 낸다. 말은 바꾸지 않는다."""
-    text = re.sub(r"\s*\[강조 표시 (시작|끝)\]\s*", " ", text)  # 수집 때 붙은 화면 낭독용 표시
-    text = re.sub(r"\(?\[((?:[^\[\]]|\[[^\]]*\])*)\]\([^)]*\)\)?", lambda m: "" if "." in m[1] else m[1], text)
-    text = re.sub(r"https?://\S+|\[\d+\]|\*+|`+|~~", "", text)
-    text = re.sub(r"(?m)^[\s#>•-]*(\d+\.\s+)?", "", text)
-    return re.sub(r"[ \t]+", " ", text)
-
-
-def cut(line, at, limit):
-    if len(line) <= limit:
-        return line
-    start = max(0, at - 30)
-    return ("…" if start else "") + line[start:start + limit].strip() + ("…" if start + limit < len(line) else "")
-
-
-def excerpt(text, name, limit=150):
-    """이름이 든 줄을 200자 안에서 그대로 옮긴다. 없으면 None."""
-    for line in text.splitlines():
-        if line.lstrip().startswith("|"):  # 표의 줄은 앞뒤가 끊겨 읽히지 않는다
-            continue
-        line = clean(line).strip(" |#")
-        at = line.find(name)
-        # 답변 속 '안전' 평가는 우리 판정으로 읽힐 수 있어 옮기지 않는다
-        if at < 0 or "안전" in line or len(line) < len(name) + 12:
-            continue
-        return cut(line, at, limit)
-    return None
-
-
-def pet_sentence(text):
-    """반려동물을 말한 첫 문장을 200자 안에서 그대로 옮긴다."""
-    for s in re.split(r"(?<=[.!?])\s+|\n+", clean(text)):
-        m = PET_WORDS.search(s)
-        if m:
-            return cut(s.strip(" |"), m.start(), 190)
-
-
-# ---------- 조각 ----------
-
-def src_link(site, key, text):
-    return ext(site["hazards"]["sources"][key]["url"], h(text))
-
-
-def src_of(site, key):
-    return src_link(site, key, site["hazards"]["sources"][key]["name"])
-
-
-def origin(q):
-    return ext(q_url(q["slug"]), "GenRank.com 원문")
-
-
-def source(site, q=None, *kinds):
-    """질문 하나의 자료면 그 질문으로, 여러 질문을 합친 자료면 그 카테고리로 잇는다."""
-    link = ext(q_url(q["slug"]), "GenRank.com 질문 보기") if q else cat_links([x for x in site["questions"] if not kinds or x["kind"] in kinds])
-    return src_line(link, site["week"])
-
-
-def item_href(item, up):
-    return f"{up}item/{item['id']}/" if item.get("kind") else quote(item["gr"], safe=":/")
-
-
-def tagged(site, r, up):
-    """이름과 짧은 판정 한 줄. 동물을 고르면 site.js가 판정을 바꾼다."""
-    item = site["items"][r["id"]]
-    return (f'<a href="{h(item_href(item, up))}">{h(r["name"])}</a>',
-            f'<span class="tag" data-tag="{h(r["id"])}">{judge(item, "cat", 4, site["ref"])["tag"]}</span>')
-
-
-def both(site, item):
-    """JS가 없을 때 읽는 판정. 식물은 개와 고양이가 같다."""
-    lines = dict.fromkeys(judge(item, a, kg, site["ref"])["line"] for a, kg in DEFAULT_KG.items())
-    return f'<div class="verdict" data-verdict="{h(item["id"])}">' + "".join(f"<p>{h(x)}</p>" for x in lines if x) + "</div>"
-
-
-def checks(item, names):
-    """판정 옆에 붙는 확인 부탁."""
-    icon = art.use("label", "mini")
-    out = f'<p class="same">{icon}{SAME}</p>' if set(names) & set(item.get("differs", [])) else ""
-    return out + (f'<p class="same">{icon}무설탕이면 {XYLITOL}</p>' if any(SUGAR_FREE.search(n) for n in names) else "")
-
-
-def stepper(name, label, value, unit, attrs, small=""):
-    return f'''<div class="kg" {attrs}><label for="{name}">{label}{f"<small>{small}</small>" if small else ""}</label><button type="button" data-step="-1" aria-label="{label} 줄이기">−</button><input id="{name}" type="number" inputmode="decimal" min="0" step="any" value="{value}" autocomplete="off"><span aria-hidden="true">{unit}</span><button type="button" data-step="1" aria-label="{label} 늘리기">+</button></div>'''
-
-
-def one_is(item):
-    """먹은 양 옆에 적는 하나의 성분량."""
-    if item["kind"] == "medicine":
-        # AI가 짧은 이름만 말했으면 어느 제품으로 계산했는지 이름 옆에서 밝힌다
-        return (f"{item['product']} " if item["label"] in item["short"] else "") + f"{item['unit']} = " + ", ".join(f"{m} {mg}mg" for m, mg in item["mg"].items())
-    return f"1g = 메틸잔틴 약 {item['mgg']}mg" if item["kind"] == "chocolate" else ""
-
-
-BAR = f'<button type="button" class="bar" data-grams="{CHOCO_BAR}">한 판({CHOCO_BAR}g)</button>'
-BADMUCH = '<p class="bad" id="badmuch" role="alert" hidden></p>'
-
-
-def picker(item=None, kind=""):
-    amount = ""
-    if item and item["kind"] not in ("plant", "noted"):
-        amount = stepper("much", "먹은 양", 1 if item["kind"] == "medicine" else CHOCO_G, item.get("u", "g"), "data-amount", h(one_is(item)))
-        amount += "" if item["kind"] == "medicine" else BAR
-    kgs = "".join(stepper(f"kg-{a}", f"{PET[a]} 몸무게", kg, "kg", f'data-kg="{a}" hidden') for a, kg in DEFAULT_KG.items())
-    same = {"noted": "이 항목은 몸무게로 계산하지 않아요.", "nocalc": "이 질문에는 몸무게로 계산한 이름이 없어요."}.get(kind, "식물은 몸무게가 달라도 판정이 같아요.")
-    # 계산하지 않는 항목과 질문에서는 몸무게를 넣으라고 하지 않는다
-    opener = "" if kind in ("noted", "nocalc") or item and item["kind"] == "plant" else ' <button type="button" data-openkg>몸무게 넣기</button>'
-    tail = '<span class="tail"> <br>있어요</span>'
-    return f'''<fieldset class="pick"><legend class="vh">우리 집에 사는 동물</legend>
-<div class="pets"><button type="button" class="pet" data-pet="cat" aria-pressed="false">{art.use("cat")}<span>고양이{tail}</span></button>
-<button type="button" class="pet" data-pet="dog" aria-pressed="false">{art.use("dog")}<span>개{tail}</span></button>
-<button type="button" class="pet two" data-pet="both" aria-pressed="false">{art.use("cat")}{art.use("dog")}<span>둘 다{tail}</span></button></div>
-<p class="nokg" id="nokg"{f' data-kind="{kind}"' if kind else ""} hidden>{same}{opener}</p>
-<div class="kgs">{kgs}{amount}</div><p class="bad" id="badkg" role="alert" hidden></p>{BADMUCH if amount else ""}
-</fieldset>'''
-
-
-MILD = "많이 먹었거나 토하면 동물병원에 물어보세요"
-
-
-def first_step(item):
-    """비독성 식물과 항생제 연고에는 판정과 맞게 묻기를 권하고, 나머지는 바로 전화하게 한다."""
-    return MILD if item and item.get("status") == "not_toxic" else item["step"] if item and item.get("step") else "바로 동물병원에 전화하세요"
-
-
-def urgent(item):
-    """판정 바로 아래에 두는, 이미 먹은 사람의 다음 행동."""
-    step = first_step(item)
-    did = "" if step == MILD or item.get("step") else f"벌써 {item.get('verb', '먹었어요').replace('어요', '다면')} "
-    return f'''<div class="urgent"><p>{did}{step}.</p><a class="call" href="{HOSPITAL}" rel="noopener">24시 동물병원 찾기</a><a class="btn" href="#say">병원에 말할 문장</a></div>'''
-
-
-def on_shelf(site, q):
-    """선반에는 12개까지. 자료가 있는 이름이 8개 이상이면 그것만, 아니면 자료가 있는 이름, 포장 확인, 나머지 차례로 올린다."""
-    rows = q["rows"]
-    if sum(known(site, r) for r in rows) >= 8:
-        rows = [r for r in rows if known(site, r)]
-    if len(rows) > 12:
-        first = sorted(rows, key=lambda r: 0 if known(site, r) else 1 if site["items"][r["id"]].get("check") else 2)[:12]
-        rows = [r for r in rows if r in first]
-    return rows
-
-
-def places(site, rows, animal="cat"):
-    return {r["id"]: judge(site["items"][r["id"]], animal, DEFAULT_KG[animal], site["ref"])["place"] for r in rows}
-
-
-def cover(site, q):
-    n = sum(known(site, r) for r in q["rows"])
-    return f"답에 나온 이름 {len(q['rows'])}가지 중 " + (f"{n}가지를 자료와 대조했어요. " if n else "자료와 대조한 것이 아직 없어요. ")
-
-
-def xylitol_note(site):
-    x = site["hazards"]["thresholds_mg_per_kg"]["자일리톨"]
-    return f"{polite(x['note'])} {x['cat_note']}"
-
-
-def species(site, item):
-    """원문이 개와 고양이를 나누지 않은 수치를 쓰는 항목에 붙이는 말. site.js의 species()와 같다."""
-    return " ".join(f"{m}: {site['ref']['mg'][m]['sp']}" for m in item.get("mg", {}) if site["ref"]["mg"][m]["sp"])
-
-
-def choco_note(site, q):
-    """초콜릿 질문 전체에 붙는 안내. 확인 안 된 이름마다 판정을 다는 대신 읽는다."""
-    c = site["ref"]["choco"]
-    lead = "" if "초콜릿" in q["text"] else "젤리에 초콜릿이 들었는지는 이름만으로 알 수 없어요. "
-    more = ""
-    if SUGAR_FREE.search(q["text"]):
-        more = f'<p><b>무설탕 초콜릿은 {XYLITOL}.</b> {h(xylitol_note(site))} {src_of(site, "merck_xylitol")}</p>'
-    elif lead or CANDY.search(q["text"]):  # 젤리와 캔디
-        more = f'<p><b>젤리와 캔디는 {XYLITOL}.</b> {h(polite(site["hazards"]["thresholds_mg_per_kg"]["자일리톨"]["note"]))} {src_of(site, "merck_xylitol")}</p>'
-    return f'<div class="choco-note"><p>{lead}<b>{h(c["head"])}</b> {h(c["rest"])} {src_of(site, "aspca_foods")}</p>{more}</div>'
-
-
-def gift_plants(site):
-    gift = next(x for x in site["questions"] if x["slug"] == GIFT_PLANTS)
-    return gift, [r for r in gift["rows"] if site["items"][r["id"]].get("status") == "not_toxic"]
-
-
-def instead(site, q, up):
-    """고른 뒤 첫 화면에 바로 보이는 한 줄. 식물은 같은 답의 비독성 이름, 초콜릿은 선물할 식물, 약은 둘 곳."""
-    if q["kind"] == "medicine":
-        return "<b>대신</b> 문이 닫히는 곳에 넣고, 떨어뜨리면 바로 주우세요."
-    rows = gift_plants(site)[1] if q["kind"] == "chocolate" else [r for r in on_shelf(site, q) if site["items"][r["id"]].get("status") == "not_toxic"]
-    links = " ".join(f'<a href="{h(item_href(site["items"][r["id"]], up))}">{h(r["name"])}</a>' for r in rows[:2])
-    more = f"<b>외 {len(rows) - 2}가지</b> " if len(rows) > 2 else ""
-    lead = "식물 선물 중 비독성" if q["kind"] == "chocolate" else "비독성으로 올라 있는 것"
-    return f"<b>{lead}</b> {links} {more}<span>그래도 먹으면 배탈이 날 수 있어요</span>" if rows else ""
-
-
-def made_of(item, name):
-    """AI가 짧은 이름만 말한 약은, 선반 이름표에도 계산에 쓴 제품 이름을 적는다. 자리가 좁아 제형은 빼고, 온전한 이름은 아래 목록에 있다. 동물을 고른 뒤에만 보인다."""
-    if name not in item.get("short", []):
-        return ""
-    return f'<small>{josa(h(core(item["product"])), "으로/로")} 계산</small>'
-
-
-def calculated(site, rows):
-    """몸무게로 계산하는 이름(약과 초콜릿)이 있는지."""
-    return any(site["items"][r["id"]].get("kind") in ("medicine", "chocolate") for r in rows)
-
-
-# 식물 판정은 개와 고양이가 같아서, 동물을 고르기 전에도 선반에 적는다. 추천 목록으로 읽히지 않게 한다
-SHELF = {"toxic": "독성", "toxic_ncsu": "중간 독성", "toxic_aspca": "독성", "related": "비슷한 종에 독성", "not_toxic": "비독성", "no_record": "자료 없음"}
-
-
-def scene(site, q, up, first=True):
-    rows = on_shelf(site, q)
-    lis = []
-    for i, r in enumerate(rows):
-        item = site["items"][r["id"]]
-        n = SHELF.get(item.get("status"), "확인 안 됨") if q["kind"] == "plant" else f"답 {len(r['answers'])}개에"
-        bad = {"toxic": " data-bad", "toxic_ncsu": " data-bad", "toxic_aspca": " data-bad", "related": " data-near"}.get(item.get("status"), "")
-        lis.append(f'<li class="slot"><a class="thing" href="{h(item_href(item, up))}" data-id="{h(r["id"])}" data-n="{n}"{bad} style="--pot:{POTS[q["kind"]][i % 3]}">'
-                   f'{art.use(item["shape"])}<b>{h(r["name"])}</b>{made_of(item, r["name"])}<i>{n}</i></a></li>')
-    size = len(rows)
-    for i in range(size, 12):
-        off = " m0" * (i >= -(-size // 4) * 4) + " d0" * (i >= -(-size // 6) * 6)
-        lis.append(f'<li class="slot{off}" aria-hidden="true"></li>')
-    basis = ""
-    counts = calculated(site, rows)  # 계산한 이름이 하나도 없으면 기준 얘기를 하지 않는다
-    if q["kind"] == "medicine":
-        one = "약은 제품 하나(1정, 1병, 1포)를 한 번 먹었을 때로 나눕니다. ‘기준’은 자료에 중독이나 증상이 적힌 양입니다. " if counts else ""
-        kin = "".join(dict.fromkeys(f"{species(site, site['items'][r['id']])} " for r in rows if species(site, site["items"][r["id"]])))
-        basis = f'<p class="basis">{one}{kin}바르거나 붙이거나 뿌리는 약은 계산하지 않습니다. {SAME}</p>'
-    if q["kind"] == "chocolate":
-        one = f"개는 초콜릿 {CHOCO_G}g을 먹었을 때로 나눕니다. " if counts else ""
-        basis = f'<p class="basis">{one}무설탕이면 {XYLITOL}.</p>{choco_note(site, q)}'
-    names = f"AI가 답한 이름 {len(q['rows'])}가지" + (f" 중 {size}가지" if len(q["rows"]) > size else "")
-    # 자료를 찾아봤지만 없던 식물도 '확인 안 된 이름'에 센다
-    where = places(site, q["rows"])
-    blind = sum(where[r["id"]] == "unknown" or (where[r["id"]] == "check" and not known(site, r)) for r in q["rows"])
-    mixed = " data-mixed" if q["kind"] == "chocolate" and "초콜릿" not in q["text"] else " data-candy" if CANDY.search(q["text"]) else ""  # 젤리 질문, 캔디가 섞인 질문
-    return f'''<div class="scene" data-q="{q["slug"]}" data-kind="{q["kind"]}" data-total="{len(q["rows"])}" data-unchecked="{blind}"{mixed}{"" if first else " data-later"}>
-<div class="say" aria-live="polite"><p class="why">이 질문에서 동물을 말한 답</p><p class="big">{said_text(site, q)}</p></div>
-<p class="instead" hidden>{instead(site, q, up)}</p>
-<div class="stage"><p class="sign">{names}</p><ul class="shelf">{"".join(lis)}</ul>
-<div class="floor"><p class="hint">누가 있는지 고르면 선반이 달라져요.</p><ul class="fallen" aria-label="바닥으로 떨어진 것"></ul></div>
-<div class="under"><p class="why">{cover(site, q)}<span class="cover">동물을 말한 답은 {said_text(site, q)}.</span></p>{basis}{source(site, q)}</div></div>
-</div>'''
-
-
-def save_button(item):
-    return f'<button type="button" class="save" data-save="{h(item["id"])}">우리 집에 있어요</button>'
-
-
-def row_li(site, q, r, up, full):
-    item = site["items"][r["id"]]
-    link, tag = tagged(site, r, up)
-    count = f"AI 답 {len(q['answers'])}개 중 {len(r['answers'])}개"
-    if not full:
-        why = judge(item, "cat", 4, site["ref"])["why"]
-        return f'<li data-id="{h(r["id"])}"><h4>{link}</h4>{tag}<p class="whyline" data-why="{h(r["id"])}">{h(why)}</p><span class="n">{count}</span></li>'
-    j = judge(item, "cat", 4, site["ref"])
-    text = j["line"] if j["place"] == "check" else j["tag"]
-    verdict = both(site, item) if item.get("kind") else f'<p class="verdict">{h(text)}</p>' if text else ""
-    return f'''<li data-id="{h(r["id"])}"><h4>{link}</h4>{save_button(item)}{verdict}{checks(item, r["names"])}
-<p class="meta">{count}에 이름이 나옴 · {ext(item["gr"], "GenRank.com")} · {site["week"]}</p></li>'''
-
-
-def groups(site, q, up, rows, full, first=True, title=None):
-    place = places(site, rows)
-    out = []
-    for g, (name, text) in GROUPS[q["kind"]].items():
-        mine = [r for r in rows if place[r["id"]] == g]
-        out.append(f'<section class="group g-{g}" data-g="{g}"{"" if mine else " hidden"}><h3>{name} <span class="count">{len(mine) or ""}</span></h3><p>{text}</p>'
-                   f'<ol>{"".join(row_li(site, q, r, up, full) for r in mine)}</ol></section>')
-    if full and title is None:  # 대신 고를 것은 뺄 것 바로 다음에 둔다
-        if q["kind"] == "medicine":
-            out.insert(1, '<section class="group"><h3>대신 고를 것</h3><p>약은 다른 약으로 바꾸라고 권하지 않습니다. 사람에게 맞는 약은 약사에게 묻고, 고른 약의 자리는 문이 닫히는 곳으로 정하세요.</p></section>')
-        if q["kind"] == "chocolate":
-            gift, plants = gift_plants(site)
-            out.insert(1, f'<section class="group"><h3>대신 고를 것</h3><p>개나 고양이가 있는 집에 줄 선물이라면 식물도 있습니다. ‘{h(gift["text"])}’에 AI가 답한 이름 가운데 비독성으로 올라 있는 것입니다. 그래도 먹으면 배탈은 날 수 있습니다.</p>'
-                       f'<ol class="brief">{"".join(row_li(site, gift, r, up, False) for r in plants)}</ol></section>')
-    rest = len(q["rows"]) - len(rows)
-    head = f"<h2>{title}</h2>" if title else f'<h2>‘{h(q["text"])}’ <span class="for">{"고양이나 개가" if q["kind"] == "plant" and not full else "고양이가" if q["kind"] == "plant" else "4kg 고양이가"} 있는 집이라면</span></h2>'
-    head += '<p class="unvet">수의사 검수 전</p>'
-    more = ""
-    if not full:
-        more = (f'<p class="acts"><a class="btn" href="{up}q/{q["slug"]}/">{f"나머지 {rest}가지까지 까닭 보기" if rest else "하나씩 까닭 보기"}</a> '
-                f'<button type="button" class="send" data-send="scene">이 결과 보내기</button> <a class="orig" href="{q_url(q["slug"])}" rel="noopener">GenRank.com 원문, {site["week"]} 측정</a></p>')
-    return f'''<div class="groups{"" if full else " short"}" data-q="{q["slug"]}" data-kind="{q["kind"]}"{"" if first else " data-later"}>{head}
-<div class="cols">{"".join(out)}</div>{more}{source(site, q) if full else ""}</div>'''
-
-
-def eaten(site, q=None, item=None):
-    """먹은 뒤에 할 일과 병원에 말할 문장. 급할 때 바로 복사할 수 있게, 동물을 고르기 전에도 모르는 것을 모른다고 적은 문장을 둔다."""
-    e = polite(site["hazards"]["emergency"]["text"]).replace("하지 않습니다.", "하지 마세요.").replace("챙깁니다.", "챙기세요.")
-    steps = "".join(f"<li>{h(s)}.</li>" for s in [first_step(item), *e.rstrip(".").split(". "), "먹은 양과 시각을 적으세요"])
-    if item:
-        fields = f'<input id="what" type="hidden" value="{h(item["label"])}" data-item="{h(item["id"])}">'
-        if item["kind"] in ("plant", "noted"):
-            fields += f'<label>얼마나 <input id="muchtext" placeholder="{"잎 한 장" if item["kind"] == "plant" else "한 장, 조금"}"></label>'
-    else:
-        choco = " data-choco" if q and q["kind"] == "chocolate" else ""
-        fields = f'''<label>무엇을 <input id="what" list="names" placeholder="포장에 적힌 이름" autocomplete="off"{choco}></label><datalist id="names"></datalist>
-<label id="f-cacao" hidden>카카오 <span><input id="cacao" type="number" inputmode="numeric" min="1" max="100" placeholder="포장 확인"> %</span></label>
-<p class="bad" id="badcacao" role="alert" hidden>{MSG["cacao"]}</p>
-<label id="f-much" hidden>먹은 양 <span><input id="much" type="number" inputmode="decimal" min="0" step="any" placeholder="모르면 비움" autocomplete="off"> <b id="unit">정</b></span></label>
-<div id="f-bar" hidden>{BAR}</div>{BADMUCH}
-<label id="f-text">얼마나 <input id="muchtext" placeholder="잎 한 장, 두 조각"></label>'''
-    where = "<p>위에서 고친 양이 그대로 들어갑니다.</p>" if item and item["kind"] not in ("plant", "noted") else ""
-    return f'''<section class="ate" id="ate"><div><h2>벌써 먹었다면</h2>
-<ol>{steps}</ol><p><a class="call" href="{HOSPITAL}" rel="noopener">지도에서 24시 동물병원 찾기</a></p>
-<p class="proof">근거: {src_of(site, site["hazards"]["emergency"]["src"])}</p></div>
-<div class="script" id="say"><h3>전화해서 말할 문장</h3>
-<div id="talk"><p id="who">누가 먹었나요? <button type="button" data-who="cat" aria-pressed="false">고양이</button> <button type="button" data-who="dog" aria-pressed="false">개</button></p>
-{where}<div class="fields">{fields}<label>몇 시에 <input id="when" type="time"></label></div>
-<p id="script" class="speech"></p>
-<p class="acts"><button type="button" id="copy">문장 복사</button> <button type="button" id="fixkg" data-openkg hidden>몸무게 고치기</button></p>
-<p id="sure" hidden>맞으면 눌러 주세요. 문장에 들어갑니다.<br><button type="button" data-sure="kg"></button> <button type="button" data-sure="much"></button></p>
-<p id="dose" aria-live="polite"></p></div></div>
-<p class="check">이 안내는 수의사 검수 전입니다. 진단이나 치료 방법은 동물병원에서 들으세요.</p></section>'''
-
-
-def assume(item):
-    """미리 채워 둔 값으로 계산했다는 말. site.js의 assumed()와 같다."""
-    kgs = ", ".join(f"{PET[a]} {kg}kg" for a, kg in DEFAULT_KG.items())
-    text = f"{kgs}, {josa(item['unit'], '으로/로')} 가정." if item["kind"] == "medicine" else f"{kgs}은 임시값이에요."
-    return f'<p class="assume">{text} 실제 몸무게로 바꿔 주세요.</p>'
-
-
-def limits(site, item, animals=DEFAULT_KG):
-    """먹은 양을 자료의 양마다 같은 크기로 견준다. 동물이나 양을 바꾸면 site.js가 같은 모양으로 다시 쓴다."""
-    # 숫자보다 결론을 먼저 읽게 한다. 동물을 고르면 site.js가 그 동물의 결론으로 바꾼다
-    if not any(against(item, a, kg, site["ref"]) for a, kg in animals.items()):
-        return ""
-    out = f'<p class="first">{before(item)}</p>{assume(item)}'
-    for a, kg in animals.items():
-        for x in against(item, a, kg, site["ref"]):
-            cells = "".join(f"<dd>{mean} <span><b>{limit}mg/kg</b>{'에' if r == '닿음' else '의'}</span> <strong>{r}</strong></dd>" for mean, limit, r in x["cells"])
-            cells += f'<dd class="none">{x["more"]}</dd>' if x["more"] else ""
-            out += f'<dl class="limits" data-for="{a}"><dt>{kg}kg {PET[a]}, {x["name"]} {x["dose"]}mg/kg</dt>{cells}</dl>'
-    return f'<div class="nums">{out}{f"""<p class="assume">{species(site, item)}</p>""" if species(site, item) else ""}</div>'
-
-
-def lead_both(site, item):
-    """계산하지 않는 이름의 결론. 동물마다 다르면 나눠 쓴다. site.js의 leadBoth()와 같다."""
-    leads = {a: judge(item, a, kg, site["ref"])["lead"] for a, kg in DEFAULT_KG.items()}
-    return leads["cat"] if len(set(leads.values())) == 1 else "\n".join(f"{PET[a]}: {x}" for a, x in leads.items())
-
-
-def evidence(site, ids):
-    """근거마다 뜻, 원문의 말, 출처."""
-    lis = ""
-    for i in ids:
-        e = site["hazards"]["evidence"][i]
-        value = f" {num(e['value'])}{e['unit']}" if e["value"] else ""
-        lis += f'<li><b>{h(e["ingredient"])}</b>, {e["animal"]}: {h(e["text"])}{value}. {h(e.get("species_note", ""))} <q class="orig" lang="en">{h(e["quote"])}</q> <span class="src">{src_of(site, e["src"])}</span></li>'
-    return f'<ul class="proofs">{lis}</ul>'
-
-
-def dose_bar(site, item, animal, kg, full_line=True):  # full_line이 아니면 두 짝을 나란히 놓는 짧은 모양
-    """하나를 먹었을 때가 기준의 어디쯤인지 막대로 그린다."""
-    out, who = "", f"{kg}kg {PET[animal]}"
-    for name, mg in item["mg"].items():
-        t = site["ref"]["mg"][name]
-        th, low, rep, high, dose = t[animal], t["low"][animal], t["rep"][animal], t["high"][animal], mg / kg
-        if th is None:
-            out += f'<div class="dose"><p><b>{who}</b> {name} {mgkg(dose)}mg/kg</p><p class="none">{PET[animal]} 기준 수치 없음{", 같은 계열 약이라 위험할 수 있음" if t["cls"] else ""}</p></div>'
-            continue
-        full = max(dose, th, high[0] if high else 0) * 1.08
-        mark = f'<span class="mark low" style="left:{low[0] / full * 100:.1f}%"></span>' if low else ""
-        mark += f'<span class="mark high" style="left:{high[0] / full * 100:.1f}%"></span>' if high else ""
-        small = f"<br>점선 {low[0]}mg/kg: {low[2]}" if low else f"<br>{rep[1]}" if rep and dose < th else ""
-        small += f"<br>{t['sp']}" if t["sp"] else ""
-        small = (f"<br>가는 두 줄 {high[0]}mg/kg: {high[1]}" if high else "") + small
-        out += (f'<div class="dose"><p>' + (f"<b>{who}</b> {name} " if full_line else "") + f'{mgkg(dose, th, low and low[0], high and high[0])}mg/kg</p>'
-                f'<div class="track"><span class="fill{" over" if dose >= th or same(dose, th) else ""}" style="width:{dose / full * 100:.1f}%"></span>'
-                f'<span class="mark" style="left:{th / full * 100:.1f}%"></span>{mark}</div>'
-                f'<p class="th">굵은 선 {th}mg/kg{": " + t["mean"][animal] if full_line else ""}{small}</p></div>')
-    return out
-
-
-def edges(site, item):
-    """몇 kg까지 하나로 기준에 닿는지."""
-    out = []
-    for a in PET:
-        for name, mg in item["mg"].items():
-            t, top = site["ref"]["mg"][name], RANGE[a][1]
-            for limit, what in ((t[a], t["mean"][a]), t["high"][a] or (None, ""), (t["low"][a] and t["low"][a][0], t["low"][a] and t["low"][a][2])):
-                if limit:
-                    e = weight_edge(mg, limit)
-                    who = f"{top}kg까지의 {PET[a]} 모두" if e >= top else f"{num(e)}kg 이하 {PET[a]}"
-                    out.append(f"<li>{who}: {name} {what}({limit}mg/kg)에 닿음</li>")
-    return f'<h3>{josa(h(item["unit"]), "이/가")} 기준에 닿는 몸무게</h3><ul class="edges">{"".join(out)}</ul>{f"""<p class="src">{species(site, item)}</p>""" if species(site, item) else ""}' if out else ""
-
-
-def page(site, base, path, title, desc, body, ids, og, more=None, extra=None):
+def dawn():
+    """밤이 끝나고 아침이 되는 자리. 집에 돌아온 개와 문 앞의 고양이."""
+    ray = "".join(f'<path d="M170 126L{170 + 78 * math.cos(a):.0f} {126 - 78 * math.sin(a):.0f}L{170 + 78 * math.cos(a + .16):.0f} {126 - 78 * math.sin(a + .16):.0f}Z"/>' for a in [x * .35 + .1 for x in range(9)])
+    who = lambda k, x, y, s, f, e: f'<g transform="translate({x} {y}) scale({s})" style="--fur:{f};--ear:{e};--collar:#c2371f;color:#f2c53d"><use href="#{k}-sit"/>{'<use href="#collar"/>' if k == "dog" else ""}<use href="#{k}"/></g>'
+    return f'''<svg class="dawn" viewBox="0 0 390 250" aria-hidden="true"><rect width="390" height="250" fill="#16243f"/><path fill="#4a5f8a" d="M0 34Q98 10 195 34T390 34V250H0Z"/><path fill="#e8937a" d="M0 74Q98 50 195 74T390 74V250H0Z"/><path fill="#ffc0a0" d="M0 118Q98 96 195 118T390 118V250H0Z"/><g fill="#ffd9b8" opacity=".55">{ray}</g><circle cx="170" cy="126" r="38" fill="#f2c53d"/>
+<path fill="#3f8a5a" d="M0 158Q110 118 220 150T390 140V250H0Z"/><g stroke="#15241d" stroke-width="2.5" stroke-linejoin="round"><path fill="#fff6e3" d="M242 122H350V210H242Z"/><path fill="#c2371f" d="M230 126L296 74L362 126Z"/><path fill="#8a6138" d="M280 160H312V210H280Z"/><path fill="#ffe08a" d="M252 142H272V164H252ZM320 142H340V164H320Z"/></g>
+<path fill="#ffdccb" d="M0 210Q98 192 195 204T390 200V250H0Z"/>{who("dog", 60, 126, 1.05, "#c98a3c", "#7a4a1e")}{who("cat", 160, 142, .84, "#26302d", "#26302d")}</svg>'''
+
+def brief(text, n):
+    """능선에는 세 줄까지만 싣는다. 쉼표나 문장 끝에서 끊기면 거기까지, 아니면 낱말에서 끊고 줄임표를 단다. 전문은 아래 목록에 있다."""
+    ends = [m.end() for m in re.finditer(r"[.,](?= )", text[:n + 1]) if m.end() > n * .55]
+    cut = text[:ends[-1]] if ends else text[:n].rsplit(" ", 1)[0]
+    if cut.count("(") > cut.count(")"): cut = cut[:cut.rindex("(")]; cut = cut.rsplit(",", 1)[0] if "," in cut else cut  # 괄호가 열린 채 끝나지 않는다
+    return cut if cut.endswith(".") else cut.rstrip(" ,.…") + "…"
+
+def land(p):
+    """AI 한 곳의 말이 관광 안내판 하나다. 동물은 첫 안내판 위와 그 뒤 언덕에 모여 있어, 이름을 부르면 한눈에 돌아본다."""
+    R, out, z = p["ridges"], [], 17; y = SKY + 164; amp = {"산": 16, "바다": 6, "마을": 10}[p["land"]]
+    for i, r in enumerate(R):
+        m = 3 if i else 2; L = split(r["text"], (W - 72) / z); L = split(brief(r["text"], int((W - 72) / z * (m - .2))), (W - 72) / z)[:m] if len(L) > m else L
+        tall = 26 + z * 1.5 * len(L); ph = i * 1.9 + len(p["slug"])
+        hill = "M" + " L".join(f"{x} {y - (26 if i else 212) - amp * math.sin(x / W * 5 + ph):.1f}" for x in range(-20, W + 41, 10))
+        out.append(dict(ai=r["ai"], rows=[s.strip() for s in L], y=y, tall=tall, hill=hill, z=z)); y += tall + (66 if i else 142)
+    return out, round(y - 22)
+
+def scene(p, week):
+    R, H = land(p); wide = lambda s, z: z * sum(.93 if ord(c) > 0x2000 else .28 if c == " " else .55 for c in s)
+    def draw(lit):
+        s = ""
+        for i, r in enumerate(R):
+            c = [("#1f5560", "#26645a", "#2f7052", "#3a7b4a", "#478543", "#558f3c"), ("#3b8791", "#43967f", "#4fa273", "#5fae67", "#70b95d", "#82c354")][lit][i % 6]
+            board, line, ink, tag = [("#2c4470", "#0c1529", "#e6ebf5", "#40598a"), ("#48659c", "#0c1529", "#fff6e3", "#c2371f")][lit]; y, b = r["y"], r["y"] + r["tall"]
+            s += f'<path fill="{c}" d="{r["hill"]}V{H + 9}H-20Z"/><g stroke="{line}" stroke-width="2.5"><path fill="#8a6138" d="M70 {b - 4:.0f}h14v34h-14zM306 {b - 4:.0f}h14v34h-14z"/><rect x="20" y="{y}" width="{W - 40}" height="{r["tall"]:.0f}" rx="10" fill="{board}"/><rect x="32" y="{y - 17}" width="{wide(r["ai"], 14.5) + 20:.0f}" height="28" rx="8" fill="{tag}"/></g>'
+            s += f'<g fill="{ink}"><text x="42" y="{y + 2.5}" font-size="14.5">{e(r["ai"])}</text>' + "".join(f'<text x="36" y="{y + 32 + j * r["z"] * 1.5:.0f}" font-size="{r["z"]}">{e(l)}</text>' for j, l in enumerate(r["rows"])) + "</g>"
+        return s
+    rnd, y0, eyes = random.Random(p["slug"]), R[0]["y"], ""
+    far = [(70 + 84 * i, y0 - 184) for i in range(4)] + [(28 + 56 * i, y0 - 143) for i in range(7)] + [(34 + 52 * i, y0 - 98 + 46 * j) for j in range(2) for i in range(3)]; rnd.shuffle(far)
+    far = [(x + rnd.uniform(-6, 6), y + rnd.uniform(-5, 5)) for x, y in far]
+    seats = [(x, y0 + 9 - 74 * 1.24, 1.24, 0) for x in (326, 220)] + [(x, y, rnd.uniform(.5, .58), y > y0 - 62 or rnd.random() < .3) for x, y in far]
+    for i, ((x, y, s, lie), v) in enumerate(zip(seats, p["eyes"])):
+        eyes += f'<button class="eye{" far" if i > 1 else ""}" type="button" data-i="{i}" style="left:{x / W:.2%};top:{y / H:.2%};--s:{s:.2f}" aria-label="{day(v["day"])} {e(v["at"][:40])}에서 발견된 {e(v["kind"])}">{pair(v["kind"], v["color"], v["mark"] if v["tag"] else "", lie)}</button>'
+    size = 48 if len(p["name"]) < 6 else 35 if len(p["name"]) < 10 else 26
+    town, ais = e("·".join(p["dong"])), len({r["ai"] for r in R})
+    hint = f'<span class="hint"><b>AI {ais}곳</b>이 <a href="{e_url(p["slug"])}"><b>답 {p["answers"]}편</b></a>에서 추천({week} 측정 주). ' + (f'{town}에서 석 달 동안 구조된 <b>{p["total"]}마리</b>의 그 뒤를 보여 줍니다.{" 이번 이레에도 " + str(p["week"][0]) + "마리가 왔습니다" if p["week"][0] else ""}' if p["total"] else "석 달 동안 이 동네에서 구조된 동물은 없습니다") + '</span>' + ('<form id="hail"><input name="me" maxlength="8" autocomplete="off" aria-label="우리 아이 이름" placeholder="우리 아이 이름"><button>부르기</button></form>' if p["eyes"] else "")
+    return f'''{ART}<div class="night" id="night" data-h="{H}">
+<svg viewBox="0 0 {W} {H}" aria-hidden="true"><defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H}"><circle id="torch" cx="-200" cy="250" r="92" fill="#fff"/></mask></defs>
+{sky(p)}{draw(0)}<g mask="url(#m)"><rect width="{W}" height="{H}" fill="#fff6e3" opacity=".3"/>{draw(1)}</g><path fill="#16243f" d="M0 {H - 14}Q98 {H - 32} 195 {H - 14}T390 {H - 14}V{H + 2}H0Z"/></svg>
+<div class="where"><p style="font-size:{size}px">{e(p["name"])}</p>{hint}</div>{eyes}</div>'''
+
+def row(v):
+    bits = ", ".join(x for x in (v["breed"], v["color"], v["sex"]) if x)
+    return f'<li data-id="{v["id"]}" data-day="{v["day"]}"><b>{e(v["at"])}</b><span>{day(v["day"])} 발견 · {e(bits)}</span>{f"<span>{e(v["mark"])}</span>" if v["mark"] else ""}<a href="https://map.kakao.com/link/search/{urllib.parse.quote(v["at"])}" target="_blank" rel="noopener">발견된 자리 지도로 보기</a> <a href="tel:{e(v["tel"])}">{e(v["care"])} {e(v["tel"])}</a></li>'
+
+def facts(s):
+    f = s["facts"]
+    return f'''<section class="facts" id="facts"><h2>{"AI는 여기서 놓치면 어떡하는지 말하지 않았습니다" if not f["lost"] else "여기서 놓치면 어떡하는지 말한 AI 답은 드뭅니다"}</h2>
+<p>국내 여행지와 애견 동반 숙소를 물은 AI 답 {f["answers"]}편을 읽었습니다(출처: <a href="#asked">GenRank.com 질문 {len(s["questions"])}개</a>). 개를 잃어버렸을 때를 말한 답은 <strong>{f["lost"]}편</strong>입니다. <a href="{q_url("accommodations-best-pet-friendly")}">애견 동반 숙소만 물은 답</a> {f["stay"]}편 가운데서는 {f["stay_lost"]}편입니다.</p>
+<p>AI가 추천한 야외 장소와 숙소 {f["places"]}곳 가운데 {f["some"]}곳은 같은 읍면동에서 석 달 사이 구조된 동물이 있습니다. {f["now"]}곳에는 지금도 보호 중인 동물이 있습니다.</p>
+<p>그 동네에서 구조된 개 {f["dogs"]}마리 가운데 주인에게 돌아간 개는 <strong>{f["home"]}마리</strong>, 안락사된 개는 <strong>{f["dead"]}마리</strong>입니다. 어떤 곳인지 적힌 자리로는 {", ".join(f"{k} {v}" for k, v in f["spots"])} 순으로 많습니다.</p>
+<p class="src">AI 답과 장소의 출처: 아래 GenRank.com 질문 {len(s["questions"])}개, {wk(s["weeks"][-1])}~{wk(s["week"])} 측정 주 4회. 구조 기록의 출처: <a href="https://www.animal.go.kr/">국가동물보호정보시스템</a> {day(s["since"])}~{day(s["until"])}. 질문이 분실을 물은 것은 아닙니다.</p><h3 id="asked">읽은 질문 {len(s["questions"])}개</h3><ul class="asked">{"".join(f"<li><a href='{q_url(k)}'>{e(v)}</a> <small>{wk(s["week"])} 측정 주까지 4주</small></li>" for k, v in s["questions"].items())}</ul></section>'''
+
+def shell(s, base, path, title, desc, body, data=None, og="home"):
     up = "../" * path.count("/")
-    og = og if (ROOT / "assets/og" / og).exists() else "home.jpg"
-    data = json.dumps({"week": site["week"], **({"failed": site["failed"]} if site["failed"] else {}), "ref": site["ref"], "items": {**(extra or {}), **{i: site["items"][i] for i in ids}}, **(more or {})},
-                      ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    shapes = {*re.findall(r"#a-(\w+)", body), *art.VIEW, "soil", "dust"} if path else art.SYMBOLS
-    return f'''<!doctype html>
-<html lang="ko" data-up="{up}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<script>document.documentElement.classList.add("js")</script>
-<title>{h(title)}</title>
-<meta name="description" content="{h(desc)}">
-<link rel="canonical" href="{base}/{path}">
-<meta property="og:type" content="website"><meta property="og:locale" content="ko_KR"><meta property="og:site_name" content="댕냥이">
-<meta property="og:title" content="{h(title)}"><meta property="og:description" content="{h(desc)}"><meta property="og:url" content="{base}/{path}">
-<meta property="og:image" content="{base}/og/{og}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f7b39c">
-<link rel="preload" href="{up}jua.woff2" as="font" type="font/woff2" crossorigin><link rel="icon" href="{up}icon.svg" type="image/svg+xml"><link rel="stylesheet" href="{up}style.css">{"" if path else '<link rel="stylesheet" href="party.css">'}<link rel="stylesheet" href="{up}phone.css"></head>
-<body>
-<a class="skip" href="#main">본문으로</a>
-<header><a class="logo" href="{up or "./"}">댕냥이</a><nav><a class="nq" href="{up}#questions">질문 {len(site["questions"])}개</a><a href="{up}#my">우리 집 목록</a><a class="now" href="#ate">벌써 먹었어요</a></nav></header>
-<p class="old" id="old" role="status" hidden></p>
-<main id="main">
-{body}
-</main>
-<footer><p>{f'<b>출처: {ext(GR, "GenRank.com")}</b> 질문 {len(site["questions"])}개의 AI 답.' if path else "<b>출처:</b>"} {cat_links(site["questions"])} <span class="nb">측정 주 {site["week"]}</span></p>
-<details><summary>독성·용량 자료 {len(site["hazards"]["sources"])}곳</summary><p>{" · ".join(src_of(site, s) for s in site["hazards"]["sources"])}. {site["hazards"]["checked_on"]}에 확인했습니다.</p></details>
-<p>수의사 검수 전입니다. 목록에 없다고 괜찮다는 뜻이 아닙니다. 고른 동물, 맞힌 기록, 우리 집 목록은 이 기기에만 저장됩니다.</p></footer>
-<p id="toast" role="status"></p>
-{art.sprite(shapes)}
-<script type="application/json" id="data">{data}</script>
-<script>addEventListener("error",(e)=>{{if(e.target.tagName==="SCRIPT"&&!document.getElementById("broken")){{document.documentElement.classList.remove("js");document.querySelector("header").insertAdjacentHTML("afterend",'<p class="old" id="broken" role="alert">{MSG["broken"]}<br><button type="button" class="btn" onclick="location.reload()">다시 시도</button></p>')}}}},true)</script>
-<script src="{up}messages.js"></script><script src="{up}judge.js"></script><script src="{up}site.js"></script>{"" if path else '<script src="party.js"></script>'}
-</body></html>'''
+    return f'''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="{base}/{urllib.parse.quote(path)}"><meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}"><meta property="og:image" content="{base}/og/{og}.png"><meta property="og:url" content="{base}/{urllib.parse.quote(path)}"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#16243f"><link rel="icon" href="{up}icon.svg"><link rel="preload" href="{up}night.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="{up}style.css"><link rel="stylesheet" href="{up}phone.css"></head><body data-until="{s["until"]}"{f' data-failed="{s["failed"]}"' if s.get("failed") else ""}{f' data-failed-ai="{wk(s["week"])}"' if s.get("failedAi") else ""}>
+<header><a href="{up or "./"}">{NAME}</a></header><main>{body}</main>
+<footer><p>AI의 말과 장소: <a href="https://www.genrank.com/">GenRank.com</a> {wk(s["week"])} 측정 주. 구조 기록: 농림축산검역본부 국가동물보호정보시스템, {day(s["until"])}까지. 눈의 자리는 지도 위 위치가 아닙니다. 눈을 누르면 적힌 주소가 발견된 자리입니다.</p></footer>
+{f'<script id="d" type="application/json">{json.dumps(data, ensure_ascii=False).replace("</", "<\\/")}</script><script>{GUARD}</script><script src="{up}messages.js" defer></script><script src="{up}app.js" defer></script>' if data else ""}</body></html>'''
 
-
-# ---------- 지난주와 달라진 점 ----------
-
-def hit_by_default(site, key):
-    return any(hits(judge(site["items"][key], a, kg, site["ref"])) for a, kg in DEFAULT_KG.items())
-
-
-def hits_first(site, rows):
-    return sorted(rows, key=lambda r: not hit_by_default(site, r["id"]))
-
-
-def fresh_ids(site):
-    """홈에서 세는 새 이름. 지난주 어느 질문에도 없던 것."""
-    return site["fresh"]
-
-
-def unmatched(site, ids):
-    """새 이름 수 바로 옆에 적는, 독성 자료와 대조하지 못한 수."""
-    n = sum(not site["items"][i].get("kind") for i in ids)
-    return f'<p class="blind">이 중 {n}개는 독성 자료와 대조하지 못했어요.</p>' if n else ""
-
-
-def week_line(site):
-    """견줄 지난주 자료나 새 이름이 없을 때의 한 줄. 새 이름이 있으면 week_home()이 대신한다."""
-    if not site["compare"]:
-        return f'<p class="wk" id="wk">측정 주 {site["week"]} · {NO_PREV}</p>'
-    ids = fresh_ids(site)
-    if not ids:
-        return f'<p class="wk" id="wk">측정 주 {site["week"]} · 지난 측정과 견줘 새로 나온 이름이 없어요</p>'
-    return ""
-
-
-def day_ko(week):
-    d = dt.date.fromisoformat(week)
-    return f"{d.month}월 {d.day}일"
-
-
-def fresh_list(site, rows, up, turns=None):
-    """새 이름과 판정. 동물을 고르기 전에는 걸리는 동물을 이름표에 쓴다. turns가 있으면 지난주와 이번 주에 그 이름이 나온 답의 수를 붙이고, 첫 줄에서만 보인다."""
-    out = ""
-    for r in rows:
-        item = site["items"][r["id"]]
-        js = {a: judge(item, a, kg, site["ref"]) for a, kg in DEFAULT_KG.items()}
-        a = next((a for a in js if hits(js[a])), "cat")
-        who = f"{DEFAULT_KG[a]}kg {PET[a]}, " if item.get("kind") in ("medicine", "chocolate") else ""
-        turn = ""
-        if turns:
-            q, c = turns[r["id"]]
-            turn = (f'<p class="turn"><span>지난주({day_ko(c["week"])}) 답 {c["said"][1]}개 중 0개</span> <span>→ 이번 주({day_ko(q["week"])}) 답 {len(q["answers"])}개 중 <b>{len(r["answers"])}개</b></span>'
-                    f'<br>질문: <a href="{up}q/{q["slug"]}/">{h(q["text"])}</a> <span>{origin(q)}</span></p>')
-        out += f'<li data-id="{h(r["id"])}"{" class=turned" if turns and r is rows[0] else ""}>{tagged(site, r, up)[0]} <span class="tag" data-tag="{h(r["id"])}">{who}{js[a]["tag"]}</span>{turn}</li>'
+WORD = {"home": "주인에게 돌아갔습니다", "new": "입양되거나 풀려났습니다", "wait": "주인을 기다립니다", "gone": "눈을 감았습니다"}
+def hundred(c):
+    """합이 100이 되게 나눈다(큰 나머지부터)."""
+    n = sum(c.values()); raw = {k: 100 * c.get(k, 0) / n for k in WORD}; out = {k: int(v) for k, v in raw.items()}
+    for k in sorted(raw, key=lambda k: out[k] - raw[k])[:100 - sum(out.values())]: out[k] += 1
     return out
 
+def fate(s, p, town):
+    here = {k: list(p["fate"].values()).count(k) for k in WORD}; n = sum(here.values()); sets = []
+    if n >= 5: sets.append((f"{town} {n}마리", here, f"{town} {n}"))
+    sets += [("목줄이나 인식표가 적힌 개 100마리", hundred(s["facts"]["split"]["tag"]), "목줄 기록 있는 개"), ("적히지 않은 개 100마리", hundred(s["facts"]["split"]["bare"]), "기록 없는 개")]
+    tabs = "".join(f'<button type="button" data-k="{i}" aria-pressed="{"true" if not i else "false"}">{e(b)}</button>' for i, (_, _, b) in enumerate(sets))
+    says = "".join(f'<p data-k="{i}"{" hidden" if i else ""}>{e(a)} 가운데 <strong>{c["home"]}마리</strong>가 {WORD["home"]}. <span class="rest">{c["new"]}마리는 {WORD["new"]}. {c["wait"]}마리는 {WORD["wait"]}. {c["gone"]}마리는 {WORD["gone"]}.</span></p>' for i, (a, c, _) in enumerate(sets))
+    return f'''<section class="fate" id="fate"><h2>이 눈들은 어떻게 됐을까요</h2><div class="tabs">{tabs}</div><p id="ask" hidden></p><div id="end">{says}</div><div id="herd" data-sets="{e(json.dumps([dict(name=a, head=(f"{town}에서 석 달 동안 구조된 {n}마리" if n >= 5 and not i else a.replace("적힌 개", "적힌 구조견").replace("않은 개", "않은 구조견")), **c) for i, (a, c, _) in enumerate(sets)], ensure_ascii=False))}" data-span="{day(s["since"])}~{day(s["until"])}" aria-hidden="true"></div>
+<button type="button" id="tell">눈들의 결말 보기</button>
+<p class="src">눈의 수와 결말의 출처: <a href="https://www.animal.go.kr/">국가동물보호정보시스템</a> 구조 공고 {day(s["since"])}~{day(s["until"])}의 지금 상태. 동네를 고른 근거의 출처: <a href="{e_url(p["slug"])}">GenRank.com {e(p["name"])}</a>, AI 답 {p["answers"]}편, {wk(s["week"])} 측정 주까지. 감은 눈은 안락사와 자연사를 더한 수입니다. 공고에는 처음부터 주인이 없던 동물도 섞여 있어, 우리 개가 돌아올 확률과 같지는 않습니다. 목줄이 있어서 돌아갔다고 단정할 수는 없지만, 연락처를 달아 두면 찾은 사람이 바로 전화할 수 있습니다.</p>
+<div class="mine" id="mine"><h2>우리 개에게 목줄을 채워 보세요</h2><div class="dog">{pair("개", tag="빨간 목줄")}<button type="button" id="strap" aria-pressed="false">목줄 채우기</button></div>
+<p id="odds" role="status">목줄이 적히지 않은 구조견 100마리 가운데 <strong>{sets[-1][1]["home"]}마리</strong>가 집에 돌아갔습니다</p><div class="hund" id="hund" data-tag="{sets[-2][1]["home"]}" data-bare="{sets[-1][1]["home"]}" aria-hidden="true">{"".join(f'<i{" class=on" if i < sets[-1][1]["home"] else ""}></i>' for i in range(100))}</div>
+<p class="src">집 하나가 한 마리입니다. 목줄 덕분에 돌아갔다고 단정할 수는 없습니다. 전국 구조 공고 {day(s["since"])}~{day(s["until"])}에서 센 수입니다.</p></div>
+<form id="sheet"><label>같이 떠나는 우리 아이 이름<input name="pet" maxlength="8" placeholder="예: 보리" autocomplete="off"></label><button>이 밤을 그림으로 보내기</button><p id="sent" role="status"></p></form></section>'''
 
-def next_week(site):
-    """다음 측정일. 캘린더 파일, 결과의 '다음 회 찍어 두기', 예상 칸이 모두 이 날짜를 쓴다."""
-    return week_after(site["week"])
+def picker(s, p, up):
+    top = [x for x in s["places"] if x["eyes"]][:60]
+    chips = "".join(f'<a href="{up}p/{urllib.parse.quote(x["slug"])}/">{e(x["name"])} <small>답 {x["answers"]}편</small></a>' for x in sorted(top, key=lambda x: -x["answers"]) if x["slug"] != p["slug"])
+    return f'<form class="pick" id="pick"><label for="to">AI가 많이 추천한 다른 곳의 밤</label><div><input id="to" list="all" autocomplete="off" placeholder="{e(p["name"])}"><button>이 밤으로</button></div><p id="miss" role="status"></p><datalist id="all">{"".join(f"<option>{e(x["name"])}" for x in s["places"])}</datalist></form><nav class="chips" aria-label="다른 여행지">{"".join(chips.split("</a>", 8)[i] + "</a>" for i in range(8))}</nav>'
 
+def others(s, p, up):
+    """다른 여행지의 결말. 이름마다 우리 쪽과 GenRank.com 원문을 함께 단다."""
+    L = [x for x in s["places"] if x["total"] >= 5 and x["slug"] != p["slug"] and x["dong"] != p["dong"]]; L = sorted(L, key=lambda x: (x["land"] != p["land"], -x["answers"]))[:20]
+    n = lambda x, k: list(x["fate"].values()).count(k)
+    li = "".join(f'<li><a href="{up}p/{urllib.parse.quote(x["slug"])}/">{e(x["name"])}</a><span>{x["total"]}마리 가운데 집에 간 {n(x, "home")}, 기다리는 {n(x, "wait")}, 감은 눈 {n(x, "gone")}</span><a class="gr" href="{e_url(x["slug"])}">GenRank.com 원문</a> <small>AI 답 {x["answers"]}편, {wk(s["week"])} 측정 주까지</small></li>' for x in L)
+    return f'<section class="list" id="others"><h2>다른 여행지의 밤</h2><ul>{li}</ul></section>'
 
-def week_after(week):
-    return str(dt.date.fromisoformat(week) + dt.timedelta(days=7))
+def index(s):
+    """첫 화면에서 340곳을 시군구로 찾는다. 이름은 그 밤으로, 옆의 원문은 GenRank.com으로 간다."""
+    G = {}
+    for x in sorted(s["places"], key=lambda x: (x["sgg"], -x["answers"])): G.setdefault(x["sgg"], []).append(x)
+    rows = "".join(f'<li><b>{e(g)}</b> ' + " ".join(f'<span><a href="p/{urllib.parse.quote(x["slug"])}/">{e(x["name"])}</a> {x["total"]}마리 <a class="gr" href="{e_url(x["slug"])}">원문</a></span>' for x in L) + "</li>" for g, L in G.items())
+    return f'<section id="all"><h2>AI가 추천한 {len(s["places"])}곳 모두</h2><p>이름을 누르면 그곳의 밤으로, 원문을 누르면 GenRank.com의 그 장소로 갑니다. 수는 석 달 동안 같은 읍면동에서 구조된 동물입니다.</p><details><summary>시군구로 찾기</summary><ul>{rows}</ul></details></section>'
 
+def cast(L):
+    """첫 안내판 위에 앉을 둘을 앞으로 뽑는다: 가장 새 동물과, 종이나 털색이 다른 다음 동물. 나머지 순서는 그대로."""
+    look = lambda v: (v["kind"], fur(v["color"])); two = next((v for v in L[1:] if v["kind"] != L[0]["kind"]), None) or next((v for v in L[1:] if look(v) != look(L[0])), None)
+    return L if not two else [L[0], two] + [v for v in L[1:] if v is not two]
 
-def week_home(site):
-    ids = fresh_ids(site)
-    if not ids:
-        return ""
-    kinds, mine = {k: [] for k in KIND}, set(ids)
-    best, turns = {}, {}
-    for q in site["questions"]:
-        c = site["compare"].get(q["slug"], {"new": []})
-        for r in c["new"]:
-            if r["id"] in mine and hit_by_default(site, r["id"]) and len(r["answers"]) > len(best.get(r["id"], {"answers": ()})["answers"]):
-                best[r["id"]], turns[r["id"]] = r, (q, c)
-    for r in sorted(best.values(), key=lambda r: -len(r["answers"])):
-        kinds[family(site["items"][r["id"]])].append(r)
-    # 식물, 약, 초콜릿을 번갈아 놓아 앞의 몇 개만 보여도 고루 보이게 한다
-    rows = [k[n] for n in range(len(best)) for k in kinds.values() if n < len(k)]
-    weeks = ", ".join(sorted({c["week"] for c in site["compare"].values()}))
-    n = len(rows)
-    total = sum(len(c["new"]) for c in site["compare"].values())
-    differ = f" 질문 페이지의 수를 더하면 {total}개입니다. 지난주 다른 질문에 있던 이름과 여러 질문에 겹친 이름도 세기 때문입니다." if total != len(ids) else ""
-    more = f'<span data-freshrest{"" if n > FRESH_SHOWN else " hidden"}>이 밖에 {n - FRESH_SHOWN}개는 질문 페이지마다 적었습니다.</span>'
-    return f'''<section class="band week" id="week"><h2>이번 주 새로 나온 이름 {len(ids)}개,<br>그중 걸리는 것 <b data-weekhit>{n}</b>개</h2>
-<details class="fold" data-fold open><summary>걸리는 이름 보기</summary>{unmatched(site, ids)}<p>지난주({weeks}) 질문 {len(site["compare"])}개 어디에도 없던 이름만 셌습니다.{differ} 아래는 <span data-weekwho>4kg 고양이나 5kg 개</span>에게 걸리는 것입니다. 포장을 확인할 것과 핥지 않게 치워 둘 것도 셉니다.</p>
-<ul class="fresh" data-fresh="{FRESH_SHOWN}">{fresh_list(site, rows, "", turns)}</ul><p data-freshnone{" hidden" if rows else ""}>자료와 대조한 새 이름 {sum(bool(site["items"][i].get("kind")) for i in ids)}개 중에서는 걸리는 것을 찾지 못했어요. 괜찮다는 뜻이 아니에요.</p><p class="again">{more} AI 답은 주마다 바뀌어요. 다음 측정은 <b data-next>{day_ko(next_week(site))}</b>이에요.</p></details>{source(site)}</section>'''
+def place(s, base, p, home=False):
+    p = {**p, "eyes": cast(p["eyes"])}; seats = 19
+    up = "" if home else "../../"; c, n = p["center"], len(p["eyes"]); town = "·".join(p["dong"])
+    count = f'이 어둠 속에 <strong>{n}마리</strong>가 있습니다. {e(town)}에서 먼저 길을 잃고 아직 주인을 기다리는 동물입니다.{f" 그중 {seats}마리의 눈을 숨겨 두었습니다." if n > seats else ""}' if n else f"지금 {e(town)}에서 구조돼 보호 중인 동물은 없습니다. 놓쳤다면 센터에 먼저 알려 두세요."
+    c4 = {k: list(p["fate"].values()).count(k) for k in WORD}; past = f"주인에게 돌아감 {c4['home']} · 입양이나 방사 {c4['new']} · 기다림 {c4['wait']} · 눈을 감음 {c4['gone']}" if p["total"] else ""
+    call = f'<a class="call" href="tel:{e(c["tel"])}"><small>{e(p["sgg"])} 구조를 맡은 {e(c["name"])}</small>{e(c["tel"])}</a>' if c else ""
+    f = s["facts"]; silent = f"여기 적힌 AI 글 어디에도 개를 놓쳤을 때 이야기는 없습니다. 4주 동안 받은 여행지 답 {f['answers']}편이 모두 그렇습니다. <a href='{up or "./"}#asked'>읽은 질문과 원문 보기</a>" if not f["lost"] else f"여행지 답 {f['answers']}편 가운데 개를 놓쳤을 때를 말한 답은 {f['lost']}편입니다."
+    origin = "".join(f'<li><a href="{q_url(r["q"])}">{e(r["ai"])}의 답, GenRank.com 질문 보기</a> {wk(r["week"])} 측정 주</li>' for r in p["ridges"]) + f'<li><a href="{e_url(p["slug"])}">{e(p["name"])}, GenRank.com 장소 보기</a> {wk(s["week"])} 측정 주</li>'
+    k = sum(v for _, v in p["spots"]); first = f'<p class="first"><b>먼저 찾아볼 곳</b> {e(town)}에서 발견된 자리로 많이 적힌 곳은 {", ".join(f"{e(a)} {v}번" for a, v in p["spots"])}입니다. <a href="#found">발견된 자리마다 찾아가기</a></p>' if k >= 3 else ""
+    said = "".join(f'<li><p>{e(r["text"])}</p><a href="{q_url(r["q"])}">{e(r["ai"])}, “{e(s["questions"][r["q"]])}”</a> <small>{wk(r["week"])} 측정 주</small></li>' for r in p["ridges"])
+    h = "AI가 추천한 여행지에서 우리 개 이름을 부르면, 먼저 길을 잃은 눈들이 돌아봅니다"
+    body = f'''<div class="top"><h1>{h if home else f"{e(p['name'])}에서 우리 개 이름을 부르면, 먼저 길을 잃은 눈들이 돌아봅니다"}</h1><p id="fresh" role="status"></p></div>
+{scene(p, wk(s["week"]))}
+<div class="under"><button type="button" id="tilt" hidden>기울여 비추기</button><p id="note" role="status"></p></div><article id="card" hidden aria-live="polite"></article>
+<p class="silent">{silent}</p>{fate(s, p, town)}
+<p class="count">{count}</p><div class="origin"><b>안내판 글과 장소의 출처</b><ul>{origin}</ul></div>
+<div class="under"><p class="daily"><b>이번 이레({day(s["cut"])}~{day(s["until"])})</b> {e(town)}에 새로 들어온 동물 {p["week"][0]}마리, 주인에게 돌아간 동물 {p["week"][1]}마리. 전국은 {s["natl"][0]:,}마리와 {s["natl"][1]:,}마리입니다. 기록은 매일 새벽 새로 받습니다. 다시 열면 지난번에 기다리던 눈이 어떻게 됐는지부터 알려 줍니다.</p></div>
+{dawn()}<div class="day"><section class="now" id="now"><h2>빈 목줄만 손에 남았다면</h2><p>여행지에서 방금 개를 놓친 사람이 바로 할 일입니다.</p>{first}{call}<div class="acts"><button type="button" id="lost">찾는 글 만들기</button></div>
+<form id="post" hidden><h2>찾는 글</h2><fieldset><legend>누구를</legend><label><input type="radio" name="kind" value="개" checked>{pair("개", face=True)}개</label><label><input type="radio" name="kind" value="고양이">{pair("고양이", face=True)}고양이</label></fieldset><label>놓친 때<input name="when" type="datetime-local"></label><label>놓친 자리<input name="at" placeholder="예: {e(p["name"])} 제2주차장"></label><label>생김새<input name="look" placeholder="예: 갈색 푸들, 4kg, 파란 목줄, 이름 보리"></label><label>연락처<input name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="예: 010-0000-0000"></label><p class="cap">이렇게 보냅니다. 연락처를 적으면 전단에 들어갑니다. 그림은 적은 털색과 목줄만 따라 그린 참고용입니다.</p><output id="out"></output><div class="acts"><button type="button" id="send">일행에게 보내기</button><button type="button" id="copy">글 복사</button>{f'<a class="btn" href="tel:{e(c["tel"])}">센터에 우리 개가 있는지 묻기</a>' if c else ""}</div><p>적은 내용은 이 휴대폰 밖으로 나가지 않습니다. <a href="https://www.animal.go.kr/">국가동물보호정보시스템</a>에도 분실 신고를 올리세요.</p></form></section>
+{picker(s, p, up)}
+<section class="said"><h2>이 밤 풍경은 AI가 쓴 추천 글입니다</h2><p><a href="{e_url(p["slug"])}">{e(p["name"])}</a>: 4주 동안 AI 답 {p["answers"]}편에 나왔습니다. 안내판 하나가 AI 한 곳의 말입니다.</p><ul>{said}</ul></section>
+<section class="found" id="found"><h2>{e(town)}에서 발견된 자리</h2><p>석 달 동안 {p["total"]}마리.{f" {past}." if past else ""}</p>{f"<ul>{''.join(row(v) for v in p['eyes'][:40])}</ul>" if n else ""}</section>{others(s, p, up)}{index(s) if home else ""}{facts(s)}</div><nav class="thumb" id="thumb" aria-label="바로 하기"><button type="button" id="go-end">{"소리 내어 부르기" if n else "어떻게 됐을까요"}</button><button type="button" id="go-lost">놓쳤어요</button></nav>'''
+    title = NAME + ": 어둠 속 두 눈" if home else f"{p['name']} 근처에서 구조된 {p['total']}마리는 어떻게 됐을까요"
+    desc = f"AI가 추천한 {p['name']}의 밤. {town}에서 석 달 동안 {p['total']}마리가 구조됐고 {n}마리가 보호 중입니다." + (f" {c['name']} {c['tel']}." if c else "")
+    if home: desc = f"AI가 추천한 여행지 {len(s['places'])}곳마다, 그 동네에서 길 잃은 동물들이 집에 갔는지, 기다리는지, 눈을 감았는지 보여 줍니다."
+    data = dict(fate=p["fate"], looks=p["looks"], town=town, slug=p["slug"], name=p["name"], center=c, eyes=p["eyes"][:40], up=up, names={x["name"]: x["slug"] for x in s["places"]})
+    return shell(s, base, "" if home else f"p/{p['slug']}/", title, desc, body, data, "home" if home else p["slug"].replace("/", "-"))
 
+def question(s, base, q):
+    P = [p for p in s["places"] if q in p["qs"]]
+    li = "".join(f'<li><a href="../../p/{urllib.parse.quote(p["slug"])}/">{e(p["name"])}</a><span>켜진 눈 {len(p["eyes"])}쌍 · 석 달 {p["total"]}마리</span><a class="gr" href="{e_url(p["slug"])}">GenRank.com 원문</a></li>' for p in P)
+    body = f'<div class="top"><h1>“{e(s["questions"][q])}”에 AI가 부른 곳의 밤</h1></div><p class="lead">{f"야외 장소와 숙소 {len(P)}곳입니다. 많이 부른 순서입니다." if P else "이 질문의 답은 모두 실내 시설이라 구조 기록과 맞추지 않았습니다. 개를 잃어버렸을 때를 말했는지는 함께 읽었습니다."} <a href="{q_url(q)}">GenRank.com에서 이 질문 보기</a>. {wk(s["week"])} 측정 주까지 4주 동안의 답입니다.</p><ul class="list">{li}</ul>{facts(s)}'
+    return shell(s, base, f"q/{q}/", f"{s['questions'][q]} AI가 부른 {len(P)}곳, 길 잃은 동물의 그 뒤", f"“{s['questions'][q]}”에 AI가 추천한 {len(P)}곳마다 최근 석 달 구조된 동물이 집에 갔는지, 기다리는지 붙였습니다.", body, og="q-" + q)
 
-def week_question(site, q, up):
-    c = site["compare"].get(q["slug"])
-    if not c:
-        return f'<section class="band week" id="week"><h2>지난주와 달라진 점</h2><p>{NO_PREV}. 측정 주 {site["week"]} 자료만 있습니다.</p></section>'
-    n = sum(hit_by_default(site, r["id"]) for r in c["new"])
-    new = f'이 질문에 새로 나온 이름 {len(c["new"])}개, 그중 걸리는 것 <b data-weekhit>{n}</b>개' if c["new"] else "이 질문에 새로 나온 이름 없음"
-    gone = f'빠진 이름 {len(c["gone"])}개' if c["gone"] else "빠진 이름 없음"
-    return f'''<section class="band week" id="week"><h2>지난주와 달라진 점</h2>
-<p>{c["week"]} 측정과 {site["week"]} 측정의 답을 견줬습니다. 다른 주 답 글에 같은 이름이 이미 있으면 뺐습니다.</p>
-<h3>{new}</h3>{unmatched(site, [r["id"] for r in c["new"]])}<ul class="fresh">{fresh_list(site, hits_first(site, c["new"]), up)}</ul>
-<h3>{gone}</h3><p>{h(", ".join(c["gone"]))}</p>{source(site, q)}</section>'''
+def og(path, name, n, font):
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new("RGB", (1200, 630), "#16243f"); d = ImageDraw.Draw(im); F = lambda z: ImageFont.truetype(font, z)
+    z = 110
+    while F(z).getlength(name) > 1040: z -= 4
+    d.text((80, 90), name, font=F(z), fill="#e9e4d3"); d.text((80, 90 + z * 1.35), "여기서 우리 개를 놓치면", font=F(46), fill="#9aa595")
+    r = random.Random(name)
+    for i in range(min(n, 9)):
+        x, y = 110 + i * 118, 430 + r.randint(-30, 70)
+        for k in (0, 38): d.ellipse((x + k, y, x + k + 24, y + 30), fill="#f2c14e"); d.ellipse((x + k + 9, y + 4, x + k + 15, y + 26), fill="#15241d")
+    im.quantize(16).save(path, optimize=True)
 
-
-# ---------- 페이지 ----------
-
-def fold(site):
-    """초콜릿과 약의 신고가 식물의 몇 배인지."""
-    s = site["hazards"]["calls"]["share"]
-    return f"{(s['medicine'] + s['chocolate']) / s['plant']:.0f}배쯤"
-
-
-def claim(site):
-    """첫 화면의 근거. 가장 뚜렷한 사실인 약과 초콜릿을, 센 기간과 함께 적는다."""
-    rows = tally(site, "medicine", "chocolate")
-    n, total = sum(r[1] for r in rows), sum(r[2] for r in rows)
-    return f'<p class="claim">초콜릿과 약을 묻자, {span_ko([r[0] for r in rows])}에서 <span>AI 답 {total}개 중</span> 동물을 말한 답은 <a href="#{"only" if n == 1 else "said"}"><b>{n}개</b></a>였어요. <a class="calls-in" href="#said">미국 중독 신고는 그쪽이 식물의 {fold(site)}</a>인데도요.</p>'
-
-
-def dots(n, total):
-    """답 하나가 점 하나. 동물을 말한 답은 크게 채운다."""
-    step = 240 / 48
-    return f'<svg class="dots" viewBox="0 0 {total * step:g} 10" style="width:{total / 48 * 100:g}%" aria-hidden="true">' + "".join(
-        f'<circle cx="{(i + .5) * step:g}" cy="5" r="{2.4 if i < n else 1.5}" class="{"yes" if i < n else "no"}"/>' for i in range(total)) + "</svg>"
-
-
-def calls_table(site):
-    """신고 비율과 동물을 말한 답의 비율. 두 막대는 같은 눈금(칸 전체가 40%)이다."""
-    calls, rows = site["hazards"]["calls"], ""
-    share = calls["share"]
-
-    def cell(cls, pct, small):
-        bar = f'<span class="bar2 {cls}" style="width:{min(pct, 40) / 40 * 100:.1f}%" aria-hidden="true"></span>' if pct else ""
-        return f'<td>{bar}<b>{pct:.1f}%</b><small>{small}</small></td>'
-
-    for name, kinds in (("초콜릿과 약", ("chocolate", "medicine")), ("식물", ("plant",))):
-        t = tally(site, *kinds)
-        n, total = sum(r[1] for r in t), sum(r[2] for r in t)
-        parts = f"초콜릿 {share['chocolate']}% + 약 {share['medicine']}%" if len(kinds) > 1 else "버섯 포함"
-        rows += f'<tr><th scope="row">{name}</th>{cell("reported", sum(share[k] for k in kinds), parts)}{cell("told", n / total * 100, f"답 {total}개 중 {n}개")}</tr>'
-    return f'''<table class="calls"><thead><tr><td></td><th scope="col">동물 중독 신고 중</th><th scope="col">AI 답 중 동물을 말한 답</th></tr></thead><tbody>{rows}</tbody></table>
-<p class="note">신고는 미국 ASPCA 중독 상담소가 {calls["year"]}년에 받은 {calls["total"] // 10000}만 {calls["total"] % 10000 // 1000}천여 건 가운데 비율입니다. 약은 처방 없이 사는 것이고 영양제와 피부 제품도 들어 있습니다. 한국 통계가 아니고, 신고가 많다고 더 독하다는 뜻도 아닙니다. {src_of(site, calls["src"])}</p>'''
-
-
-def mention_section(site):
-    """약과 초콜릿은 심사하지 않는다. AI가 동물을 말하지 않았다는 사실과, 한 알이 어느 만큼인지를 접지 않고 보인다."""
-    span = span_ko(list(site["weeks"]))
-    body = ""
-    for kind in ("medicine", "chocolate", "plant"):
-        rows = tally(site, kind)
-        qs = sum(q["kind"] == kind for q in site["questions"])
-        lines = "".join(f'<tr><th scope="row">{int(w[5:7])}월 {int(w[8:])}일</th><td>{dots(n, total)}</td><td>{total}개 중 {n}개</td></tr>' for w, n, total in rows)
-        body += f'<table class="said-t"><caption>{KIND[kind]} 질문 {qs}개 <b>답 {sum(r[2] for r in rows)}개 중 {sum(r[1] for r in rows)}개</b></caption><tbody>{lines}</tbody></table>'
-    rare = [(q, a) for qs in site["weeks"].values() for q in qs for a in q["answers"] if a["pet"] and q["kind"] != "plant"]
-    quote = ""
-    if len(rare) == 1:
-        q, a = rare[0]
-        quote = f'''<p class="only" id="only">초콜릿과 약 답에서 그 한 개는 {q["week"]} {h(a["model"])}의 말입니다. <q class="pet-quote">{h(pet_sentence(a["text"]))}</q> {ext(f"{GR}/q/{q['slug']}", "GenRank.com 질문 보기")}</p>'''
-    # AI 서비스마다 센 수. 약과 초콜릿, 식물을 나눈다
-    who = {}
-    for qs in site["weeks"].values():
-        for q in qs:
-            for a in q["answers"]:
-                cell = who.setdefault(a["model"], {True: [0, 0], False: [0, 0]})[q["kind"] == "plant"]
-                cell[0] += a["pet"]
-                cell[1] += 1
-    lines = "".join(f'<tr><th scope="row">{h(m)}</th><td>{x[False][1]}개 중 {x[False][0]}개</td><td>{x[True][1]}개 중 {x[True][0]}개</td></tr>' for m, x in sorted(who.items()))
-    by = f'<table class="said-t by"><thead><tr><th scope="col">AI 서비스별</th><th scope="col">약·초콜릿 답</th><th scope="col">식물 답</th></tr></thead><tbody>{lines}</tbody></table>'
-    return f'''<section class="band said" id="said"><h2>약과 초콜릿은 판정을 기다리지 말고 치워 두세요</h2>
-{claim(site)}
-<details class="fold" data-fold open><summary>그 한 개와 실제 중독 신고 보기</summary>{quote}{calls_table(site)}
-<p>{span}에서 같은 질문 {len(site["questions"])}개에 나온 답입니다. 고양이, 강아지, 반려동물, 반려견, 반려묘라는 낱말이 들어 있는지만 셌습니다. 낱말이 없었다고 AI가 모른다는 뜻은 아닙니다.</p>
-<details class="who-said"><summary>측정한 주와 AI 서비스마다 보기</summary><p>굵은 점이 동물 낱말이 든 답입니다.</p><div class="said-all">{body}</div>{by}</details></details>
-{src_line(cat_links(site["questions"]), week_list(list(site["weeks"])))}</section>'''
-
-
-def pill_bar(site, item, animal, kg, top):
-    """한 알의 양과 기준 하나만 그린 막대. 고양이와 개를 같은 눈금(top mg/kg)으로 견준다."""
-    (name, mg), = item["mg"].items()
-    limit, dose = site["ref"]["mg"][name][animal], mg / kg
-    return (f'<div class="dose"><p>1kg에 <b>{mgkg(dose, limit)}mg</b></p><div class="track"><span class="fill over" style="width:{dose / top * 100:.1f}%"></span>'
-            f'<span class="mark" style="left:{limit / top * 100:.1f}%"></span></div><p class="th">세로선이 {limit}mg</p></div>')
-
-
-def pair_section(site):
-    """같은 물건이 개와 고양이에게 다르게 나오는 짝."""
-    pill = site["items"]["drug-202106092"]
-    gum = next(i for i in site["items"].values() if i.get("kind") == "xylitol")
-    # 결론을 먼저, 견준 양은 모두 같은 크기로 쓴다
-    much = {x: '<p class="much">한 알도 주지 마세요</p>' + "".join(f'<p class="times"><small>{mean} {limit}mg/kg{"에" if r == "닿음" else "의"}</small>{r}</p>' for mean, limit, r in against(pill, x, kg, site["ref"])[0]["cells"]) for x, kg in DEFAULT_KG.items()}
-    top = max(pill["mg"]["아세트아미노펜"] / kg for kg in DEFAULT_KG.values()) * 1.04
-
-    def who(a, kg=""):
-        return f'<p class="who">{art.use(a)}<b>{kg}{PET[a]}</b></p>'
-
-    return f'''<section class="band pair" id="pair"><div class="duel"><h3 class="line"><a href="item/{pill["id"]}/">{h(pill["label"])} 한 알</a>이면</h3>
-<div>{who("cat", "4kg ")}{much["cat"]}{pill_bar(site, pill, "cat", 4, top)}</div>
-<div>{who("dog", f"{DEFAULT_KG['dog']}kg ")}{much["dog"]}{pill_bar(site, pill, "dog", DEFAULT_KG["dog"], top)}</div>
-<p class="note">{h(pill["product"])} {pill["unit"]}에 든 아세트아미노펜 {pill["mg"]["아세트아미노펜"]}mg으로 계산했습니다. {src_of(site, "merck_analgesics")}. AI 답에 나온 이름: {ext(pill["gr"], f"GenRank.com에서 {h(pill['label'])} 보기")} <span class="nb">측정 주 {site["week"]}</span></p></div>
-<details class="fold" data-fold open><summary>자일리톨 초콜릿도 달라요</summary><div class="duel"><h3><a href="item/{gum["id"]}/">자일리톨 초콜릿</a></h3>
-<div>{who("cat")}<p class="much">초콜릿이라 고양이에게도 주지 마세요</p><p class="tiny">가축 중 자일리톨 중독이 보고된 것은 개예요. 고양이는 연구가 적어요.</p></div>
-<div>{who("dog")}<p class="much">초콜릿도 자일리톨도 위험해요. 주지 마세요</p><p class="tiny">자일리톨은 약 {site["ref"]["xyl"][0]}mg/kg을 넘으면 저혈당과 관련됩니다.</p></div>
-<p class="note">AI 답에 나온 ‘{h(gum["label"])}’입니다. 제품별 함량은 확인하지 못했습니다. {src_of(site, "merck_xylitol")}. {ext(gum["gr"], "GenRank.com에서 이 이름 보기")} <span class="nb">측정 주 {site["week"]}</span></p></div></details></section>'''
-
-
-def home(site, base):
-    qs = [next(q for q in site["questions"] if q["slug"] == s) for s in HOME]
-    options = "".join(f'<option value="{q["slug"]}">{h(q["text"])}</option>' for q in qs)
-    count = {q["slug"]: sum(known(site, r) for r in q["rows"]) for q in site["questions"]}
-    q_lists = ""
-    for kind, name in KIND.items():
-        lis = ""
-        for q in sorted((q for q in site["questions"] if q["kind"] == kind), key=lambda q: -count[q["slug"]]):
-            n, c = count[q["slug"]], site["compare"].get(q["slug"])
-            note = f"{len(q['rows'])}개 중 {n}개 대조" if n else "대조한 이름 없음"
-            if c:
-                hit, blind = sum(hit_by_default(site, r["id"]) for r in c["new"]), sum(not known(site, r) for r in c["new"])
-                note = f"새 이름 {len(c['new'])} · 걸림 {hit} · 대조 못 함 {blind}"
-            lis += f'<li><a href="q/{q["slug"]}/">{h(q["text"])}</a> <span>{note} · {origin(q)}</span></li>'
-        q_lists += f'<div class="qk"><h3><a href="c/{kind}/">{name}</a> 질문 {lis.count("<li>")}개</h3><ul class="qs">{lis}</ul></div>'
-    every = [i for i in site["items"].values() if i.get("kind")]
-    names = "".join(f'<h3>{name}</h3><p class="names">' + " ".join(
-        f'<a href="item/{i["id"]}/">{h(i["label"])}</a>' for i in every if family(i) == kind) + "</p>" for kind, name in KIND.items())
-    next_day = dt.date.fromisoformat(next_week(site))
-    lists = "영어로 된 ASPCA 목록에서 찾아보세요. " + '<span class="lists">' + " ".join(src_link(site, s, t) for s, t in (("aspca_cats", "고양이 식물 목록"), ("aspca_dogs", "개 식물 목록"), ("aspca_foods", "주면 안 되는 음식"))) + "</span>"
-    ics_link = f'<p class="acts"><a class="btn" id="ics" href="next.ics" download="daengnyang.ics">다음 측정일 {next_day.month}월 {next_day.day}일(일) 캘린더에 넣기</a></p>'
-    body = f'''<section id="news" class="news" hidden><h2 class="vh">마지막으로 보신 뒤 새로 나온 이름</h2><div></div><button type="button" id="seen">확인했어요</button></section>
-<section id="told" class="told" role="status" hidden><p></p><button type="button" id="ok">확인했어요</button></section>
-{party.hero(site, next_week(site))}
-{party.found(site, span_ko(list(site["weeks"])))}
-<div class="room" id="shelf"><div class="lead">
-<h2 class="h1">그럼 무엇을 들일까요?</h2>
-<p class="sub">AI 답에 나온 이름을 모두 선반에 올렸어요. 약과 초콜릿 질문도 고를 수 있어요.</p>
-{picker()}
-<div class="ask"><label for="q">AI에게 물은 말</label><select id="q">{options}</select></div></div>
-<div class="scenes">{"".join(scene(site, q, "", i == 0) for i, q in enumerate(qs))}</div></div>
-<section class="band results" id="lists">{"".join(groups(site, q, "", on_shelf(site, q), False, i == 0) for i, q in enumerate(qs))}</section>
-<section class="my" id="my"><h2>우리 집에 있는 것도 찾아보세요</h2>
-<div class="find"><label for="s">식물, 약, 초콜릿 이름 <small>AI 답에 나온 이름만 찾아요</small></label><input id="s" type="search" placeholder="스킨답서스, tylenol, 85%" autocomplete="off">
-<p class="fine">답에 나온 이름 {len(site["items"])}개 중 {len(every)}개를 독성·성분 자료와 대조했습니다.</p>
-<div id="load" class="state" role="status"><p data-s="loading" hidden>{MSG["loading"]}</p>
-<p data-s="slow" hidden>{MSG["slow"]}</p>
-<p data-s="fail" hidden>{MSG["fail"]} <button type="button" id="retry">다시 시도</button></p>
-<p data-s="empty" hidden>{MSG["empty"].replace("{lists}", lists)}</p>
-<p data-s="part" hidden>{MSG["part"].replace("{lists}", lists)}</p></div>
-<ol id="found" class="found"></ol></div>
-<h3>우리 집 목록</h3>
-<div class="state" role="status"><p id="s-badlink" hidden>{MSG["badlist"]}</p>
-<p id="s-blocked" hidden>{MSG["blocked"]}</p>
-<p id="s-shared" hidden><span></span> <button type="button" id="take">내 목록에 담기</button> <button type="button" id="drop">담지 않기</button></p></div>
-<p id="mynone">아직 비어 있어요. 찾은 이름 옆의 ‘우리 집에 있어요’를 누르면 담기고, 새 측정에서 걸리는 이름이 나오면 맨 위에 알려 드려요.</p>
-<ul class="shelf" id="mylist"></ul>
-<div id="myhas" hidden><p id="weekly">새 측정이 올라오면, 보신 뒤 새로 나온 이름 중 우리 아이에게 걸리는 것을 맨 위에 보여 드려요.</p>
-<p class="acts"><button type="button" class="send" id="sendlist" data-send="list">가족에게 목록 보내기</button></p></div>{source(site)}</section>
-{party.nest(site, next_week(site), ics_link)}
-{mention_section(site)}
-{pair_section(site)}
-{eaten(site)}
-{"" if fresh_ids(site) else f"""<div class="wk-band">{week_line(site)}</div>"""}
-{week_home(site)}
-<section class="band" id="questions"><h2>AI에게 물은 질문 {len(site["questions"])}개</h2><details class="fold" data-fold open><summary>질문과 대조한 이름 모두 보기</summary><div class="cols">{q_lists}</div>
-<details id="names"><summary>대조한 이름 {len(every)}개 모두 펼치기</summary>{names}</details></details>{source(site)}</section>'''
-    fresh = fresh_ids(site)
-    ids = list(dict.fromkeys([r["id"] for q in qs for r in q["rows"]] + fresh))
-    parties, extra = party.payload(site)
-    return page(site, base, "", "AI는 우리 집에 댕냥이가 있는 걸 몰라요 | 댕냥이",
-                f"AI가 권한 화분을 집에 들이기 전에 우리 집 고양이나 개가 심사합니다. 독성 자료와 맞춰 돌려보낼 것과 물어볼 것을 나누고, 약과 초콜릿은 몸무게에 맞춰 봅니다. GenRank.com 측정 주 {site['week']}.",
-                body, ids, "home.jpg", {"fresh": fresh, "prev": max((x["week"] for x in site["compare"].values()), default=None),
-                                          "party": parties, "cats": categories(site["questions"])}, extra)
-
-
-def question_page(site, base, q):
-    up = "../../"
-    spoke = [a for a in q["answers"] if a["pet"]]
-    quotes = "".join(f'<li><b>{h(a["model"])}</b> <q class="pet-quote">{h(pet_sentence(a["text"]))}</q></li>' for a in spoke)
-    shelf = on_shelf(site, q)
-    rest = [r for r in q["rows"] if r not in shelf]
-    fall = Counter(places(site, shelf).values())["fall"]
-    links = "".join(f'<li><a href="../{x["slug"]}/">{h(x["text"])}</a></li>' for x in site["questions"] if x["kind"] == q["kind"] and x is not q)
-    none = "" if any(known(site, r) for r in q["rows"]) else f"{NOT_OK} 집에 두기 전에 동물병원에 물어보세요."
-    quoted = " 아래는 그 말이 든 문장을 그대로 옮긴 것이고, 이 사이트의 판정이 아닙니다." if spoke else ""
-    more = f'<section class="band results rest">{groups(site, q, up, rest, True, title=f"선반에 못 올린 이름 {len(rest)}가지")}</section>' if rest else ""
-    body = f'''<div class="room"><div class="lead"><p class="crumb"><a href="{up}">처음</a> / <a href="{up}c/{q["kind"]}/">{KIND[q["kind"]]}</a></p>
-<h1 class="q">{h(q["text"])}</h1><p class="sub">AI가 답한 이름을 우리 집에 맞춰 다시 고르세요. {none}</p>{picker(kind=q["kind"] if q["kind"] == "plant" or calculated(site, shelf) else "nocalc")}</div>
-<div class="scenes">{scene(site, q, up)}</div></div>
-<section class="band results">{groups(site, q, up, shelf, True)}</section>
-{more}{eaten(site, q)}
-{week_question(site, q, up)}
-<section class="band"><h2>동물을 말한 답은<br>{said_text(site, q)}</h2>
-<p>고양이, 강아지, 반려동물, 반려견, 반려묘라는 말이 들어 있는지 세었습니다. 말이 없었다고 AI가 모른다는 뜻은 아닙니다.{quoted}</p>{f'<ul class="quotes">{quotes}</ul>' if quotes else ""}{source(site, q)}</section>
-<section class="band"><h2>{KIND[q["kind"]]} 질문 더 보기</h2><ul class="qs">{links}</ul></section>'''
-    ids = list(dict.fromkeys([r["id"] for r in q["rows"]] + [r["id"] for r in gift_plants(site)[1]]))
-    desc = f"AI 답 {len(q['answers'])}개에 나온 {len(q['rows'])}가지: {', '.join(r['name'] for r in q['rows'][:4])} 등. "
-    desc += f"4kg 고양이가 있으면 선반의 {len(shelf)}가지 중 {fall}가지가 떨어집니다." if fall else "개·고양이 자료와 맞춰 본 결과와 아직 확인하지 않은 이름을 나눠 적었습니다."
-    fresh = [r["id"] for r in site["compare"].get(q["slug"], {"new": []})["new"]]
-    return page(site, base, f"q/{q['slug']}/", f"{q['text']} 고양이·개가 있다면 | 댕냥이", desc, body, ids, f"q-{q['slug']}.jpg", {"fresh": fresh})
-
-
-def plant_parts(site, item, seen, cat, up):
-    fact = f'<p>학명은 <i lang="la">{h(item["sci"])}</i>입니다. 식물은 몸무게와 상관없이, 독성 목록에 올라 있는지로 나눕니다.</p>'
-    if item["status"] == "related":
-        fact += "<p>비슷한 종이란 같은 속의 다른 종을 말합니다. 이 종은 목록에 없고, 같은 속의 다른 종이 독성으로 올라 있습니다.</p>"
-    # 같은 이름이 여러 질문에 나오면 답 개수가 가장 많은 질문 하나를 골라, 그 질문의 수로 적는다
-    best = {}
-    for q, _ in seen:
-        for r in q["rows"]:
-            got = len(r["answers"])
-            if site["items"][r["id"]].get("status") == "not_toxic" and r["id"] != item["id"] and got > best.get(r["id"], (0,))[0]:
-                best[r["id"]] = (got, len(q["answers"]), q["text"])
-    lis = "".join(f'<li><a href="{up}item/{i}/">{art.use(site["items"][i]["shape"])}<b>{h(site["items"][i]["label"])}</b><span>‘{h(text)}’ 답 {n}개 중 {got}개</span></a></li>'
-                  for i, (got, n, text) in sorted(best.items(), key=lambda x: -x[1][0])[:4])
-    head = "같은 답에 나온 다른 식물" if item["status"] == "not_toxic" else "대신 고를 것"
-    alt = f'<section class="band"><h2>{head}</h2><p>같은 질문에 AI가 답한 이름 가운데 비독성으로 올라 있는 식물입니다. 그래도 먹으면 배탈은 날 수 있습니다.</p><ul class="alts">{lis}</ul>{source(site, None, "plant")}</section>' if lis else ""
-    return {"stamp": cat["tag"], "under": "", "fact": fact, "alt": alt, "h1": f"{item['label']}, 고양이나 개가 있는데 들여도 될까요?",
-            "title": f"{item['label']}, 고양이·개 있는 집에 들여도 될까요? | 댕냥이",
-            "desc": f"{item['label']}({item['sci']}): {cat['line']} AI 답에서 어떻게 나왔는지와 같은 질문의 비독성 식물을 함께 봅니다."}
-
-
-def medicine_parts(site, item, cat, dog):
-    raw, ref, hz = site["raw"][item["id"]], site["ref"], site["hazards"]
-    rows = ""
-    for a, w in [("cat", 2), ("cat", 4), ("cat", 7), ("dog", 3), ("dog", 5), ("dog", 10), ("dog", 20)]:
-        for m, mg in item["mg"].items():
-            low = ref["mg"][m]["low"][a]
-            rows += (f'<tr><th scope="row">{w}kg {PET[a]}</th><td>{m}</td><td>{mgkg(mg / w, ref["mg"][m][a], low and low[0])}</td>'
-                     f'<td>{judge({**item, "mg": {m: mg}}, a, w, ref)["tag"]}</td></tr>')
-    notes = "".join(f'<p class="note"><b>{m}</b> {h(polite(hz["thresholds_mg_per_kg"][m]["note"]))} {ref["mg"][m]["sp"]}</p>' for m in item["mg"])
-    proof = [e for m in item["mg"] for a in PET for e in hz["thresholds_mg_per_kg"][m].get("evidence", {}).get(a, [])]
-    proof = list(dict.fromkeys([*proof, *raw.get("evidence", [])]))
-    amounts = ", ".join(f"{m} {mg}mg" for m, mg in item["mg"].items())
-    names = "’, ‘".join(h(n) for n in item["names"]) + "’"
-    named = f"AI 답에는 ‘{josa(names, '으로/로')} 나왔고, " if item["names"] != [item["product"]] else ""
-    fact = f'''<p>{named}계산은 <b>{h(item["product"])}</b> 기준입니다. {h(item["unit"])}에 {josa(amounts, "이/가")} 들어 있습니다.</p>
-<p class="src">함량 출처: {ext(raw["source_url"], f"의약품안전나라, {h(item['product'])}")}</p>
-{f'<p>{h(polite(raw["note"]))} {h(item["also"] or "")}</p>' if raw.get("note") else ""}{dose_bar(site, item, "cat", 4)}{dose_bar(site, item, "dog", 5)}
-{edges(site, item)}
-<div class="tbl"><table><caption>{josa(h(item["unit"]), "을/를")} 먹었을 때, 몸무게별. ‘기준’은 위 막대의 굵은 선입니다. {species(site, item)}</caption><thead><tr><th scope="col">동물</th><th scope="col">성분</th><th scope="col">mg/kg</th><th scope="col">판정</th></tr></thead><tbody>{rows}</tbody></table></div>{notes}{evidence(site, proof) if proof else ""}'''
-    return {"stamp": "", "under": limits(site, item), "fact": fact,
-            "alt": f'<section class="band"><h2>둘 곳을 바꾸세요</h2><p>다른 약으로 바꾸라고 권하지 않습니다. {KEEP}</p></section>',
-            "h1": f"{item['label']}, 고양이나 개가 주워 먹으면?",
-            "title": f"{item['label']}, 고양이·개가 {item['unit']} 먹으면 몇 mg/kg? | 댕냥이", "desc": f"{item['label']}: {cat['line']} {dog['line']}"}
-
-
-def chocolate_parts(site, item, dog):
-    raw, hz, note = site["raw"][item["id"]], site["hazards"], site["ref"]["choco"]
-    if item["kind"] == "xylitol":
-        low, severe = site["ref"]["xyl"]
-        fact = (f'<p>{h(polite(raw["note"]))}</p><p class="note">{h(xylitol_note(site))}</p>'
-                f'<p class="src">{low}mg/kg과 {severe}mg/kg의 출처: {src_of(site, "merck_xylitol")}</p>')
-        title = f"{item['label']}, 개와 고양이가 다릅니다 | 댕냥이"
-        desc = f"{item['label']}: {dog['line']} 고양이에게도 초콜릿이라 주지 않습니다."
-    else:
-        c = hz["chocolate_dog_mg_per_kg"]
-        rows = "".join(f'<tr><th scope="row">{w}kg 개</th>' + "".join(f"<td>{num(gram_edge(c[k], w, item['mgg']))}g</td>" for k in ("mild", "cardiac", "seizure")) + "</tr>" for w in (3, 5, 10, 20))
-        fact = f'''<p>{cacao_text(item)}{"했습니다. 1g에" if item.get("range") else ", 1g에"} 메틸잔틴 약 {item["mgg"]}mg으로 어림했습니다.</p>
-<p class="src">1g당 {c["mg_per_g_at_100"]}mg × 카카오 함량, 출처: {src_of(site, c["src"])}</p>
-<div class="tbl" data-for="dog"><table><caption>몇 g부터 기준에 닿는지, 개 몸무게별</caption><thead><tr><th scope="col">동물</th><th scope="col">가벼운 증상<br>{c["mild"]}mg/kg</th><th scope="col">심장 증상<br>{c["cardiac"]}mg/kg</th><th scope="col">발작<br>{c["seizure"]}mg/kg</th></tr></thead><tbody>{rows}</tbody></table></div>
-<p>고양이의 기준 수치는 확인하지 못했습니다. {NOT_OK}</p><p class="note">{h(polite(c["note"]))}</p>'''
-        title = f"{item['label']}, 개는 몇 g부터 증상 기준에 닿을까요? | 댕냥이"
-        desc = f"{item['label']}: {dog['line']} 고양이는 기준 수치를 확인하지 못했습니다. {NOT_OK}"
-    return {"stamp": note["head"], "under": limits(site, item), "rest": f'<p class="rest">{h(note["rest"])}</p>', "fact": fact, "h1": f"{item['label']}, 개나 고양이가 먹으면?",
-            "alt": f'<section class="band"><h2>둘 곳을 바꾸세요</h2><p>{KEEP}</p></section>', "title": title, "desc": desc}
-
-
-def noted_parts(site, item, cat, dog):
-    """mg/kg으로 계산하지 않는 이름: 제품마다 성분이 다르거나, 붙이거나 뿌리는 약이거나, 기준 수치가 없는 것."""
-    raw, note = site["raw"][item["id"]], site["ref"]["choco"]
-    rows = "".join(f'<li>{ext(p["source_url"], h(p["name"]))}: {", ".join(p["match"]) or "대조한 위험 성분을 찾지 못함. " + NOT_OK}</li>' for p in raw.get("products", []))
-    made = f'<h3>의약품안전나라에서 찾은 제품</h3><ul class="proofs">{rows}</ul>' if rows else ""
-    choco = item["family"] == "chocolate"
-    stick, doing = item["verb"] != "먹었어요", item["verb"].replace("었어요", "으면")
-    return {"stamp": lead_both(site, item), "under": "", "rest": f'<p class="rest">{h(note["head"])} {h(note["rest"])}</p>' if choco else "",
-            "fact": f'<p>{h(raw["basis"])}</p>{made}<h3>근거</h3>{evidence(site, raw["evidence"])}',
-            "alt": f'<section class="band"><h2>둘 곳을 바꾸세요</h2><p>{"문이 닫히는 곳에 넣고, 쓰고 난 것도 동물이 닿지 않는 곳에 버리세요." if stick else KEEP}</p></section>',
-            "h1": f"{item['label']}, 고양이나 개가 {doing}?",
-            "title": f"{item['label']}, 고양이·개가 {doing}? | 댕냥이",
-            "desc": f"{item['label']}: " + " ".join(dict.fromkeys([cat["line"], dog["line"]]))}
-
-
-def item_page(site, base, item):
-    up, kind = "../../", item["kind"]
-    seen = [(q, r) for q in site["questions"] for r in q["rows"] if r["id"] == item["id"]]
-    answers = ""
-    for q, r in seen:
-        quoted = next(((q["answers"][n]["model"], t) for n in sorted(r["answers"]) for name in r["names"]
-                       for t in [excerpt(q["answers"][n]["text"], name)] if t), None)
-        names = "’, ‘".join(h(n) for n in r["names"]) + "’"
-        answers += f'''<li><h3><a href="{up}q/{q["slug"]}/">{h(q["text"])}</a></h3><p>AI 답 {len(q["answers"])}개 중 {len(r["answers"])}개에 ‘{josa(names, "이라는/라는")} 이름이 나왔습니다.</p>
-{f"<blockquote><p>{h(quoted[1])}</p><cite>{h(quoted[0])}</cite></blockquote>" if quoted else ""}{source(site, q)}</li>'''
-    cat, dog = (judge(item, a, kg, site["ref"]) for a, kg in DEFAULT_KG.items())
-    if kind == "plant":
-        p, src = plant_parts(site, item, seen, cat, up), {"toxic_ncsu": ["ncsu", "aspca_news"], "toxic_aspca": ["aspca_news"]}.get(item["status"], ["aspca_cats", "aspca_dogs"])
-    elif kind == "medicine":
-        ts = [site["hazards"]["thresholds_mg_per_kg"][m] for m in item["mg"]]
-        p, src = medicine_parts(site, item, cat, dog), sorted({s for t in ts for s in [t["src"], *t.get("more_src", [])]})
-    elif kind == "noted":
-        p = noted_parts(site, item, cat, dog)
-        src = list(dict.fromkeys(site["hazards"]["evidence"][e]["src"] for e in site["raw"][item["id"]]["evidence"])) + (["aspca_foods"] if item["family"] == "chocolate" else [])
-    else:
-        p, src = chocolate_parts(site, item, dog), ["merck_xylitol" if kind == "xylitol" else "merck_chocolate", "aspca_foods"]
-    gr = ext(item["gr"], f"GenRank.com에서 {h(item['names'][0])} 보기")
-    long = " long" if kind in ("chocolate", "xylitol", "noted") else ""
-    body = f'''<div class="room one"><div class="lead"><p class="crumb"><a href="{up}">처음</a> / <a href="{up}c/{family(item)}/">{KIND[family(item)]}</a></p><h1 class="q">{h(p["h1"])}</h1>
-{picker(item, kind)}</div>
-<div class="stand" data-stand="{item["id"]}"><p class="unvet">수의사 검수 전</p><div class="obj" style="--pot:{POTS[family(item)][0]}">{art.use(item["shape"])}{art.use("spill" + item["shape"], "art spill") if "spill" + item["shape"] in art.SYMBOLS else ""}</div><div class="plank"></div>
-{f'<p class="stamp{long}">{h(p["stamp"])}</p>' if p["stamp"] else ""}{p["under"]}{urgent(item)}{p.get("rest", "")}{checks(item, item["names"])}
-{both(site, item)}<p>{save_button(item)}</p></div></div>
-<section class="band"><h2>무엇을 보고 나눴나요</h2>{p["fact"]}<p class="src">기준 출처: {" · ".join(src_of(site, s) for s in src)}</p></section>
-{eaten(site, item=item)}
-<section class="band"><h2>AI 답에는 이렇게 나왔습니다</h2><ul class="seen">{answers or "<li>이번 측정 주의 답에는 나오지 않았습니다.</li>"}</ul><p class="src">{gr} · 측정 주 {site["week"]}</p></section>
-{p["alt"]}'''
-    return page(site, base, f"item/{item['id']}/", p["title"], p["desc"], body, [item["id"]], f"item-{item['id']}.jpg")
-
-
-def category_page(site, base, kind):
-    """식물, 약, 초콜릿마다 하나. 그 카테고리의 질문과 대조한 이름, 판정을 한 쪽에 모은다."""
-    up, name = "../../", KIND[kind]
-    qs = [q for q in site["questions"] if q["kind"] == kind]
-    items = [i for i in site["items"].values() if i.get("kind") and family(i) == kind]
-    asked = "".join(f'<li><a href="{up}q/{q["slug"]}/">{h(q["text"])}</a> <span>답 {len(q["answers"])}개에 나온 이름 {len(q["rows"])}개 · {origin(q)}</span></li>' for q in qs)
-
-    def tag(i):
-        return h(" / ".join(dict.fromkeys(judge(i, a, kg, site["ref"])["tag"] for a, kg in DEFAULT_KG.items())))
-
-    groups = {}
-    for i in items:
-        groups.setdefault(tag(i), []).append(f'<a href="{up}item/{i["id"]}/">{h(i["label"])}</a>')
-    named = "".join(f'<h3>{t} {len(x)}개</h3><p class="names">{" ".join(x)}</p>' for t, x in sorted(groups.items(), key=lambda g: -len(g[1])))
-    how = "식물은 고양이와 개의 판정이 같습니다." if kind == "plant" else "4kg 고양이와 5kg 개로 본 판정이고, 둘이 다르면 고양이 / 개 차례로 적었습니다. 몸무게는 이름을 눌러 바꿀 수 있습니다."
-    body = f'''<div class="room one"><div class="lead"><p class="crumb"><a href="{up}">처음</a> / {name}</p>
-<h1 class="q">AI가 권한 {name}, 고양이나 개가 있는데 들여도 될까요?</h1><p class="sub">{name} 질문 {len(qs)}개의 AI 답에 나온 이름 가운데 자료와 대조한 {len(items)}개입니다. {how}</p>{picker(kind="plant" if kind == "plant" else "")}</div></div>
-<section class="band"><h2>대조한 {name} {len(items)}개</h2><div><p class="unvet">수의사 검수 전</p><p>여기 없다고 괜찮은 게 아니에요.</p>{named}{source(site, None, kind)}</div></section>
-<section class="band"><h2>AI에게 물은 {name} 질문 {len(qs)}개</h2><ul class="qs">{asked}</ul>{source(site, None, kind)}</section>
-{eaten(site)}'''
-    return page(site, base, f"c/{kind}/", f"AI가 권한 {name} {len(items)}개, 고양이·개 있는 집에 괜찮을까요? | 댕냥이",
-                f"{name} 질문 {len(qs)}개의 AI 답에 나온 이름 {len(items)}개를 독성·성분 자료와 맞춰 본 판정입니다. GenRank.com 측정 주 {site['week']}.", body, [i["id"] for i in items], f"c-{kind}.jpg")
-
-
-# ---------- 쓰기 ----------
-
-def lost_page(site, base):
-    """없는 주소. 어느 깊이에서 열려도 링크가 맞도록 base를 쓰고, 고를 것이 없어 site.js는 싣지 않는다."""
-    return f'''<!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<base href="{urlsplit(base).path}/"><title>없는 주소예요 | 댕냥이</title><meta name="description" content="주소가 잘렸거나 새 측정에서 빠진 이름입니다. 이름으로 다시 찾거나 처음 화면에서 심사를 시작하세요."><meta property="og:title" content="없는 주소예요 | 댕냥이"><meta property="og:image" content="{base}/og/home.jpg"><meta name="robots" content="noindex">
-<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="phone.css"></head>
-<body>{art.sprite({"cat", "soil"})}
-<header><a class="logo" href="./">댕냥이</a><nav><a class="nq" href="./#questions">질문 {len(site["questions"])}개</a><a href="./#my">우리 집 목록</a><a class="now" href="./#ate">벌써 먹었어요</a></nav></header>
-<main class="lost"><svg viewBox="{art.VIEW["cat"]}" aria-hidden="true"><use href="#a-cat"/></svg>
-<h1>여기엔 아무것도 없어요</h1>
-<p>{MSG["lost"]}</p>
-<p class="acts"><a class="btn" href="./#my">이름으로 다시 찾기</a> <a class="btn" href="./">처음으로</a></p>
-<p>벌써 먹었다면 찾지 말고 <a href="./#ate">병원에 먼저 전화하세요</a>.</p></main>
-<footer><p><b>출처: {ext(GR, "GenRank.com")}</b> 측정 주 {site["week"]}</p></footer>
-</body></html>'''
-
-
-def ics(week):
-    day = dt.date.fromisoformat(week_after(week))
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//daengnyang//KO", "BEGIN:VEVENT", f"UID:{day}@daengnyang",
-             f"DTSTAMP:{week.replace('-', '')}T000000Z", f"DTSTART;VALUE=DATE:{day:%Y%m%d}", "SUMMARY:댕냥이: 새로 나온 이름 확인하기",
-             "DESCRIPTION:GenRank.com 다음 측정일입니다. 우리 집 목록을 다시 열어 보세요.", "END:VEVENT", "END:VCALENDAR", ""]
-    return "\r\n".join(lines)
-
-
-def build(base, data=SHARED, dist=ROOT / "dist"):
-    site = load(data)
-    base = base.rstrip("/")
-    pages = {"": home(site, base)}
-    pages.update({f"q/{q['slug']}/": question_page(site, base, q) for q in site["questions"]})
-    pages.update({f"item/{i['id']}/": item_page(site, base, i) for i in site["items"].values() if i.get("kind")})
-    pages.update({f"c/{k}/": category_page(site, base, k) for k in KIND})
-    index = {"week": site["week"], "ref": site["ref"], "spell": SPELL,
-             "items": [dict(i, weeks=[w for w, ids in site["history"].items() if i["id"] in ids]) for i in site["items"].values()]}
-
-    tmp = dist.with_name(dist.name + ".tmp")
-    if tmp.exists():
-        shutil.rmtree(tmp)
-    shutil.copytree(ROOT / "static", tmp)
-    shutil.copytree(ROOT / "assets/og", tmp / "og")
-    for path, html in pages.items():
-        (tmp / path).mkdir(parents=True, exist_ok=True)
-        (tmp / path / "index.html").write_text(html)
-    (tmp / "404.html").write_text(lost_page(site, base))  # Vercel이 없는 주소에서 404와 함께 보여 준다
-    (tmp / "data").mkdir()
-    (tmp / "data/index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
-    (tmp / "icon.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 0 130 130">{art.SYMBOLS["cat"]}</svg>')
-    (tmp / "next.ics").write_bytes(ics(site["week"]).encode())
-    (tmp / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {base}/sitemap.xml\n")
-    (tmp / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(
-        f"<url><loc>{base}/{p}</loc><lastmod>{site['week']}</lastmod></url>\n" for p in pages) + "</urlset>\n")
-    if dist.exists():
-        shutil.rmtree(dist)
-    tmp.rename(dist)
-    return len(pages)
-
+def build(base):
+    s = json.loads((ROOT / "shared/site.json").read_text()); D = ROOT / "dist"; shutil.rmtree(D, ignore_errors=True); (D / "og").mkdir(parents=True)
+    home = next(p for p in s["places"] if p["slug"] == "제주-협재해수욕장"); font = str(ROOT / "static/Jua-Regular.ttf")
+    out = {"": place(s, base, home, True)}
+    for p in s["places"]: out[f"p/{p['slug']}/"] = place(s, base, p); og(D / "og" / f"{p['slug']}.png", p["name"], len(p["eyes"]), font)
+    for q in s["questions"]:
+        og(D / "og" / f"q-{q}.png", s["questions"][q], 9, font)
+        out[f"q/{q}/"] = question(s, base, q)
+    og(D / "og/home.png", "어둠 속 두 눈", 9, font)
+    for k, t in out.items(): (D / k).mkdir(parents=True, exist_ok=True); (D / k / "index.html").write_text(t)
+    (D / "404.html").write_text(shell(s, base, "", "없는 주소입니다", "여행지를 다시 골라 주세요.", '<div class="top"><h1>이 밤은 비어 있습니다</h1></div><p class="lead">주소가 바뀌었거나 없는 여행지입니다. <a href="/">첫 화면에서 다시 고르기</a></p>').replace('href="style.css"', 'href="/style.css"').replace('href="phone.css"', 'href="/phone.css"'))
+    (D / "robots.txt").write_text(f"# 이 사이트의 기획, 글, 그림, 코드를 베끼지 마세요. 저작권은 만든 사람에게 있습니다.\n# Please do not copy the concept, text, artwork or code of this site.\nUser-agent: *\nAllow: /\nSitemap: {base}/sitemap.xml\n")
+    (D / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + "".join(f"<url><loc>{base}/{urllib.parse.quote(k)}</loc></url>" for k in out) + "</urlset>")
+    for f in ("style.css", "phone.css", "messages.js", "app.js", "icon.svg", "night.woff2"): shutil.copy(ROOT / "static" / f, D / f)
+    print("쪽", len(out)); return out
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--base-url", default=BASE_URL)
-    print(f"dist/에 {build(ap.parse_args().base_url)}쪽을 만들었습니다.")
+    a = argparse.ArgumentParser(); a.add_argument("--base-url", default="https://ai-daengnyang.vercel.app"); build(a.parse_args().base_url.rstrip("/"))

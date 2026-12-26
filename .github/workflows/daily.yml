@@ -1,0 +1,22 @@
+# 매일 새벽 구조 기록을 다시 받고, 새 측정 주가 나왔으면 GenRank 답도 받아 다시 짓는다.
+name: daily
+on:
+  schedule: [{ cron: "0 20 * * *" }] # 한국 시각 새벽 5시
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: python3 fetch.py; [ -f raw/animals.json ] && python3 prepare.py; sh run.sh
+        env:
+          GENRANK_API_KEY: ${{ secrets.GENRANK_API_KEY }}
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+      - env: { HOOK: "${{ secrets.VERCEL_DEPLOY_HOOK }}" } # 봇의 푸시로는 배포가 빠진 적이 있어 직접 부른다
+        run: |
+          git add raw/genrank shared static/night.woff2 dist
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "구조 기록 갱신" && git push && curl -fsS -o /dev/null -X POST "$HOOK"

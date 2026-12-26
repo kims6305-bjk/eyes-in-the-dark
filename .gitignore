@@ -1,10 +1,2 @@
-/dist/
-/dist.tmp/
-/shared.new/
-/shared.old/
-/shots/
+raw/animals.json
 __pycache__/
-.pytest_cache/
-/_*
-/data/
-/.work/

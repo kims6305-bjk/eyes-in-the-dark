@@ -1,0 +1,26 @@
+/* 휴대폰 화면 규칙을 이 파일에 모았다. 한 손에 빈 목줄을 쥔 사람이 남은 손으로 쓴다. */
+
+@media (max-width: 699px) {
+  h1 { font-size: 21px; margin-bottom: 4px }                        /* 두 줄에 끝나야 밤이 첫 화면을 채운다 */
+  .call { min-height: 66px }                                        /* 가장 급한 단추라 가장 크다 */
+  .acts > * { flex-basis: 100%; min-height: 56px }                  /* 단추는 한 줄에 하나, 엄지로 누른다 */
+  .thumb { padding: 8px 16px calc(10px + env(safe-area-inset-bottom)) }  /* 아이폰 아래 막대를 피한다 */
+  footer { padding-bottom: 130px }                                  /* 마지막 글이 단추 뒤에 숨지 않는다 */
+  input { font-size: 16px }                                         /* 16px보다 작으면 아이폰이 화면을 확대한다 */
+  .chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: -20px; padding: 0 20px 6px; scrollbar-width: none }
+  .chips a { flex: none }                                           /* 여행지 이름은 옆으로 넘기고, 아래 글을 밀어내지 않는다 */
+}
+
+@media (max-width: 350px) {
+  h1 { font-size: 17px }
+  .eye { --fit: .82 }                                               /* 동물이 안내판 이름표를 덮지 않는다 */
+  .hint { font-size: 13px; min-height: 4.2em }
+  header a { padding: 2px 0 }
+  .hint b { font-size: 16px }
+  .where p { font-size: 28px !important }                             /* 장소 이름이 달을 가리지 않는다 */
+  .call { font-size: 19px; padding-inline: 12px }                   /* 전화번호가 줄 가운데서 갈라지지 않는다 */
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+  h1 { font-size: 19px; margin-bottom: 4px }                        /* 눕히면 제목을 줄여 밤을 먼저 보인다 */
+}

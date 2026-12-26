@@ -1,0 +1,5 @@
+# 이 사이트의 기획, 글, 그림, 코드를 베끼지 마세요. 저작권은 만든 사람에게 있습니다.
+# Please do not copy the concept, text, artwork or code of this site.
+User-agent: *
+Allow: /
+Sitemap: https://ai-daengnyang.vercel.app/sitemap.xml
