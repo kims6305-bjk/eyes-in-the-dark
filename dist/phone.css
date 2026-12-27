@@ -11,11 +11,18 @@
   .chips a { flex: none }                                           /* 여행지 이름은 옆으로 넘기고, 아래 글을 밀어내지 않는다 */
 }
 
+@media (max-width: 374px) {
+  .hint { font-size: 14px }                                         /* 소개 글이 세 줄에 끝나야 이름 칸이 눈을 가리지 않는다 */
+  .thumb { padding: 4px 16px calc(4px + env(safe-area-inset-bottom)) }
+  .thumb button { min-height: 48px }                                /* 첫 안내판의 원문 쪽지까지 단추 위로 보인다 */
+}
+
 @media (max-width: 350px) {
   h1 { font-size: 17px }
   .eye { --fit: .82 }                                               /* 동물이 안내판 이름표를 덮지 않는다 */
   .hint { font-size: 13px; min-height: 4.2em }
-  header a { padding: 2px 0 }
+  .cite { right: 5%; margin-top: -18px }                             /* 원문 쪽지가 안내판의 마지막 줄에 닿지 않는다 */
+  header a { margin: -12px 0 }
   .hint b { font-size: 16px }
   .where p { font-size: 28px !important }                             /* 장소 이름이 달을 가리지 않는다 */
   .call { font-size: 19px; padding-inline: 12px }                   /* 전화번호가 줄 가운데서 갈라지지 않는다 */

@@ -1,0 +1,9 @@
+// 첫 화면에서 차례로 눌러 화면에 뜬 글을 그대로 적는다. node tests/demo.mjs [주소] > docs/run.txt
+import { createRequire } from "module"; const { chromium } = createRequire(process.env.PLAYWRIGHT_ROOT || import.meta.url)("playwright");
+const base = process.argv[2] || "http://127.0.0.1:8000/", b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true })).newPage();
+const say = async (did, sel) => console.log(`${did}\n  -> ${(await p.locator(sel).first().innerText()).replace(/\s+/g, " ")}`), top = () => p.evaluate(() => scrollTo(0, 0));
+await p.goto(base); await say("첫 화면", ".hint"); console.log("첫 안내판 (GenRank.com에서 받은 AI 답)\n  -> " + (await p.locator(".cite .rest").first().textContent()).replace(/\s+/g, " ")); await say("안내판 바로 아래 (GenRank.com 답 288편을 읽은 결과)", ".silent"); await p.fill("[name=me]", "보리"); await p.click("#hail button"); await p.waitForTimeout(1800); await say("보리를 부름", ".hint");
+await p.click("#hail button"); await p.waitForTimeout(900); await say("한 번 더 부름", ".hint"); await p.waitForTimeout(4500); await say("가만히 기다림", ".hint"); await say("  다가온 개의 쪽지", ".tag");
+await p.click("#go-end"); await p.waitForTimeout(3500); await say("어떻게 됐을까요", "#end p:visible"); await p.click("#strap"); await p.waitForTimeout(400); await say("목줄 채우기", "#odds");
+await p.evaluate(() => { const t = new Date(); t.setDate(t.getDate() + 3); document.querySelector("[name=day]").value = new Date(t - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) }); await p.click("#trip > button"); await say("사흘 뒤 떠나는 날을 담음", "#kept"); await p.reload(); await say("다시 엶 (맨 위)", "#fresh");
+await p.fill("#to", "을왕리"); await Promise.all([p.waitForURL(/p\//), p.click("#pick button")]); await say("다른 곳에 을왕리를 적음", ".where p"); await say("  을왕리의 글", ".hint"); await b.close();

@@ -53,12 +53,13 @@ def main():
     last = datetime.datetime.strptime(max(i["happenDt"] for i in I), "%Y%m%d"); cut = f"{last - datetime.timedelta(6):%Y%m%d}"  # 최근 이레
     P, used, skipped = [], {}, 0
     for r in M:
-        ridges, qs, slug, n = {}, [], None, 0
+        ridges, qs, slug, n, ais = {}, [], None, 0, set()
         for (w, s), d in D.items():
             for a in d["responses"]:
                 hit = [e for e in a["entities"] if e["name"] == r["n"] and e.get("role") == "answer"]
                 if not hit: continue
                 n += 1; slug = slug or hit[0]["slug"]
+                if who(a["model_id"]): ais.add(who(a["model_id"]))
                 if s not in qs: qs.append(s)
                 q = quote(a["response_text"] or "", r["n"])
                 if who(a["model_id"]) and len(q) >= 14 and who(a["model_id"]) not in ridges: ridges[who(a["model_id"])] = dict(ai=who(a["model_id"]), week=w, q=s, text=q)
@@ -72,7 +73,7 @@ def main():
         eyes = [dict(id=i["desertionNo"], day=i["happenDt"], at=i["happenPlace"].strip(), kind=i["upKindNm"], breed=i["kindNm"], color=i["colorCd"], sex={"M": "수컷", "F": "암컷"}.get(i["sexCd"], ""), tag=bool(TAG.search(i["specialMark"] or "") and not NOTAG.search(i["specialMark"] or "")), mark=told(re.sub(r"\s+", " ", i["specialMark"] or "").strip()[:90]), care=i["careNm"], tel=i["careTel"])
                 for i in sorted(near, key=lambda i: i["happenDt"], reverse=True) if i["processState"] == "보호중"]
         kind = "바다" if re.search("해수욕장|해변|비치|바다|섬|도$|포$|항$|곶|등대|해안", r["n"]) else "산" if re.search("산$|산 |국립공원|봉$|숲|계곡|수목원|고원|리조트|목장", r["n"]) else "마을"
-        P.append(dict(slug=slug, name=r["n"], stay=r["kind"] == "숙소", land=kind, sgg=s, dong=dongs, answers=n, qs=qs, ridges=list(ridges.values())[:6], total=len(near), week=[sum(i["happenDt"] >= cut for i in near), sum(i["processState"] == "종료(반환)" and i["updTm"][:10].replace("-", "") >= cut for i in near), sum(FATE.get(i["processState"]) == "gone" and i["updTm"][:10].replace("-", "") >= cut for i in near)], fate={i["desertionNo"]: FATE.get(i["processState"], "wait") for i in near}, looks={i["desertionNo"]: [i["upKindNm"], i["colorCd"]] for i in near}, spots=Counter(x for i in near if (x := spot(i["happenPlace"]))).most_common(3),
+        P.append(dict(slug=slug, name=r["n"], stay=r["kind"] == "숙소", land=kind, sgg=s, dong=dongs, answers=n, ais=len(ais), qs=qs, ridges=list(ridges.values())[:6], total=len(near), week=[sum(i["happenDt"] >= cut for i in near), sum(i["processState"] == "종료(반환)" and i["updTm"][:10].replace("-", "") >= cut for i in near), sum(FATE.get(i["processState"]) == "gone" and i["updTm"][:10].replace("-", "") >= cut for i in near)], fate={i["desertionNo"]: FATE.get(i["processState"], "wait") for i in near}, looks={i["desertionNo"]: [i["upKindNm"], i["colorCd"]] for i in near}, spots=Counter(x for i in near if (x := spot(i["happenPlace"]))).most_common(3),
                       end=dict(Counter(i["processState"] for i in near if i["processState"] != "보호중")), eyes=eyes, center=dict(zip(("name", "tel", "addr"), c[0][0])) if c else None))
     assert len({p["slug"] for p in P}) == len(P), "주소가 겹침"
     A = [(s, a["response_text"] or "") for (w, s), d in D.items() for a in d["responses"] if (a["response_text"] or "").strip()]

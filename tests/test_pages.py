@@ -7,7 +7,7 @@ P = {str(f.parent.relative_to(D)): f.read_text() for f in D.rglob("index.html")}
 one = lambda h, pat: re.search(pat, h)[1]
 T = {k: (one(h, "<title>(.*?)</title>"), one(h, 'name="description" content="(.*?)"'), one(h, 'og:image" content="(.*?)"'), one(h, 'rel="canonical" href="(.*?)"')) for k, h in P.items()}
 assert len(P) == len(S["places"]) + len(S["questions"]) + 1, len(P)
-for i, n in enumerate(("제목", "설명", "공유 그림", "주소")): assert i == 2 or len({t[i] for t in T.values()}) == len(T), n + " 겹침"
+for i, n in enumerate(("제목", "설명", "공유 그림", "주소")): assert len({t[i] for t in T.values()}) == len(T), n + " 겹침"
 for k, t in T.items():
     assert (D / "og" / urllib.parse.unquote(t[2]).split("/og/")[1]).exists(), "그림 없음 " + k
     assert "noindex" not in P[k] and "https://www.genrank.com/ko-kr/" in P[k], k
@@ -30,3 +30,23 @@ for p in S["places"]:
     assert build.e_url(p["slug"]) in hint and build.wk(S["week"]) + " 측정 주" in hint, "숫자 옆 원문 링크 " + p["name"]
 for h in P.values(): assert re.search(r'canonical" href="([^"]+)"', h).group(1) == re.search(r'og:url" content="([^"]+)"', h).group(1)
 f = build.shell({**S, "failed": None, "failedAi": "2026-12-28"}, "https://x", "", "t", "d", ""); assert "data-failed-ai=" in f and "data-failed=" not in f
+
+# 안내판마다, 그리고 답 편수 바로 아래에 GenRank.com 원문이 붙어 있다
+for p in S["places"]:
+    h = P["p/" + p["slug"]]; C = re.findall(r'<p class="cite".*?</p>', h)
+    assert len(C) == len(p["ridges"]) and all(f'href="{build.q_url(r["q"])}"' in c and build.wk(r["week"]) in c and build.e(r["text"]) in c for r, c in zip(p["ridges"], C)), "안내판 원문 " + p["name"]
+    k = h.index('class="silent"'); assert all(build.q_url(q) in h[k:k + 6000] for q in S["questions"]), "288편 원문 " + p["name"]
+print("안내판 원문", sum(len(p["ridges"]) for p in S["places"]), "개 확인")
+
+# 공모전 규칙: 사람이 보는 화면에 "출처"와 "GenRank.com"이 나란히 있어야 한다. 접힌 칸이 아니라 맨 아래 줄에서 본다
+for h in P.values(): assert "출처: GenRank.com" in re.sub(r"<[^>]+>", "", re.search(r"<footer.*?</footer>", h, re.S)[0])
+
+# 어느 쪽도 외딴 쪽이 아니다: 질문 쪽은 장소 쪽마다, 장소 쪽은 첫 화면에서 갈 수 있다
+for p in S["places"]: assert all(f'href="../../q/{k}/"' in P["p/" + p["slug"]] for k in S["questions"]), "질문 쪽 링크 " + p["name"]
+assert all(f'href="q/{k}/"' in P["."] for k in S["questions"])
+
+# 찾은 사실은 긴 장소 목록보다 앞에 있다. 앞부분만 읽는 검색엔진과 사람도 본다
+h = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?s)<(script|style|svg).*?</\1>", " ", P["."]))); assert 0 < h.index("306곳 가운데" if S["facts"]["places"] == 306 else f"{S['facts']['places']}곳 가운데") < h.index("시군구로 찾기") and h.index("측정 주 4회") < 12000, h.index("측정 주 4회")
+
+# AI 수는 인용문을 얻은 곳이 아니라 그 장소를 추천한 곳을 센다
+for p in S["places"]: assert len(p["ridges"]) <= p["ais"] <= 6 and f"<b>AI {p['ais']}곳</b>" in P["p/" + p["slug"]], p["name"]

@@ -4,7 +4,8 @@ import argparse, json, math, random, shutil, urllib.parse, re
 from html import escape as e
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent
-NAME = "AI는 우리 집에 댕냥이가 있는 걸 몰라요"
+NAME = "어둠 속 두 눈"
+TITLE = NAME + ": 여행지에서 우리 개 이름을 부르면"
 GR = "https://www.genrank.com/ko-kr/"
 W = 390
 day = lambda s: f"{int(s[4:6])}월 {int(s[6:8])}일"
@@ -123,14 +124,15 @@ def scene(p, week):
     far = [(x + rnd.uniform(-6, 6), y + rnd.uniform(-5, 5)) for x, y in far]
     seats = [(x, y0 + 9 - 74 * 1.24, 1.24, 0) for x in (326, 220)] + [(x, y, rnd.uniform(.5, .58), y > y0 - 62 or rnd.random() < .3) for x, y in far]
     for i, ((x, y, s, lie), v) in enumerate(zip(seats, p["eyes"])):
-        eyes += f'<button class="eye{" far" if i > 1 else ""}" type="button" data-i="{i}" style="left:{x / W:.2%};top:{y / H:.2%};--s:{s:.2f}" aria-label="{day(v["day"])} {e(v["at"][:40])}에서 발견된 {e(v["kind"])}">{pair(v["kind"], v["color"], v["mark"] if v["tag"] else "", lie)}</button>'
+        eyes += f'<button class="eye{" far" if i > 1 else ""}" type="button" data-i="{i}" data-k="{"cat" if v["kind"] == "고양이" else "dog"}" style="left:{x / W:.2%};top:{y / H:.2%};--s:{s:.2f}" aria-label="{day(v["day"])} {e(v["at"][:40])}에서 발견된 {e(v["kind"])}">{pair(v["kind"], v["color"], v["mark"] if v["tag"] else "", lie)}</button>'
+    boards = "".join(f'<p class="cite" style="top:{(r["y"] + r["tall"]) / H:.2%}"><span class="rest">{e(r["ai"])}: {e(q["text"])}</span><a href="{q_url(q["q"])}" aria-label="{e(r["ai"])}의 답, GenRank.com 원문, {wk(q["week"])} 측정 주"><span>GenRank.com 원문 · {wk(q["week"])}</span></a></p>' for r, q in zip(R, p["ridges"]))
     size = 48 if len(p["name"]) < 6 else 35 if len(p["name"]) < 10 else 26
-    town, ais = e("·".join(p["dong"])), len({r["ai"] for r in R})
-    hint = f'<span class="hint"><b>AI {ais}곳</b>이 <a href="{e_url(p["slug"])}"><b>답 {p["answers"]}편</b></a>에서 추천({week} 측정 주까지). ' + (f'{town}에서 석 달 동안 구조된 <b>{p["total"]}마리</b>의 그 뒤를 보여 줍니다.{" 이번 이레에도 " + str(p["week"][0]) + "마리가 왔습니다" if p["week"][0] else ""}' if p["total"] else "석 달 동안 이 동네에서 구조된 동물은 없습니다") + '</span>' + ('<form id="hail"><input name="me" maxlength="8" autocomplete="off" aria-label="우리 아이 이름" placeholder="우리 아이 이름"><button>부르기</button></form>' if p["eyes"] else "")
+    town, ais = e("·".join(p["dong"])), p["ais"]
+    hint = f'<span class="hint"><b>AI {ais}곳</b>이 <a href="{e_url(p["slug"])}"><b>답 {p["answers"]}편</b></a>에서 추천({week} 측정 주까지 4주). ' + (f'{town}에서 석 달간 구조된 <b>{p["total"]}마리</b>{" 중 <b>" + str(len(p["eyes"])) + "마리</b>가 기다립니다. 다시 열면 소식이 뜹니다" if p["eyes"] else "의 그 뒤를 보여 줍니다"}' if p["total"] else "석 달 동안 이 동네에서 구조된 동물은 없습니다") + '</span>' + ('<form id="hail"><input name="me" maxlength="8" autocomplete="off" aria-label="우리 아이 이름" placeholder="우리 아이 이름"><button>부르기</button></form>' if p["eyes"] else "")
     return f'''{ART}<div class="night" id="night" data-h="{H}">
 <svg viewBox="0 0 {W} {H}" aria-hidden="true"><defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="{H}"><circle id="torch" cx="-200" cy="250" r="92" fill="#fff"/></mask></defs>
 {sky(p)}{draw(0)}<g mask="url(#m)"><rect width="{W}" height="{H}" fill="#fff6e3" opacity=".3"/>{draw(1)}</g><path fill="#16243f" d="M0 {H - 14}Q98 {H - 32} 195 {H - 14}T390 {H - 14}V{H + 2}H0Z"/></svg>
-<div class="where"><p style="font-size:{size}px">{e(p["name"])}</p>{hint}</div>{eyes}</div>'''
+<div class="where"><p style="font-size:{size}px">{e(p["name"])}</p>{hint}</div>{eyes}{boards}</div>'''
 
 def row(v):
     bits = ", ".join(x for x in (v["breed"], v["color"], v["sex"]) if x)
@@ -147,8 +149,8 @@ def facts(s):
 def shell(s, base, path, title, desc, body, data=None, og="home"):
     up = "../" * path.count("/")
     return f'''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="{base}/{urllib.parse.quote(path)}"><meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}"><meta property="og:image" content="{base}/og/{og}.png"><meta property="og:url" content="{base}/{urllib.parse.quote(path)}"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#16243f"><link rel="icon" href="{up}icon.svg"><link rel="preload" href="{up}night.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="{up}style.css"><link rel="stylesheet" href="{up}phone.css"></head><body data-until="{s["until"]}"{f' data-failed="{s["failed"]}"' if s.get("failed") else ""}{f' data-failed-ai="{wk(s["week"])}"' if s.get("failedAi") else ""}>
-<header><a href="{up or "./"}">{NAME}</a></header><main>{body}</main>
-<footer><p>AI의 말과 장소: <a href="https://www.genrank.com/">GenRank.com</a> {wk(s["week"])} 측정 주. 구조 기록: 농림축산검역본부 국가동물보호정보시스템, {day(s["until"])}까지. 눈의 자리는 지도 위 위치가 아닙니다. 눈을 누르면 적힌 주소가 발견된 자리입니다.</p></footer>
+<header><a href="{up or "./"}">{NAME} · 길 잃은 동물의 그 뒤</a></header><main>{body}</main>
+<footer><p>출처: <a href="https://www.genrank.com/">GenRank.com</a> (AI의 말과 장소) {wk(s["week"])} 측정 주. 출처: 농림축산검역본부 국가동물보호정보시스템(구조 기록), {day(s["until"])}까지. 눈의 자리는 지도 위 위치가 아닙니다. 눈을 누르면 적힌 주소가 발견된 자리입니다.</p></footer>
 {f'<script id="d" type="application/json">{json.dumps(data, ensure_ascii=False).replace("</", "<\\/")}</script><script>{GUARD}</script><script src="{up}messages.js" defer></script><script src="{up}app.js" defer></script>' if data else ""}</body></html>'''
 
 WORD = {"home": "주인에게 돌아갔습니다", "new": "입양되거나 풀려났습니다", "wait": "주인을 기다립니다", "gone": "눈을 감았습니다"}
@@ -164,17 +166,22 @@ def fate(s, p, town):
     sets += [("목줄이나 인식표가 적힌 개 100마리", hundred(s["facts"]["split"]["tag"]), "목줄 기록 있는 개"), ("적히지 않은 개 100마리", hundred(s["facts"]["split"]["bare"]), "기록 없는 개")]
     tabs = "".join(f'<button type="button" data-k="{i}" aria-pressed="{"true" if not i else "false"}">{e(b)}</button>' for i, (_, _, b) in enumerate(sets))
     says = "".join(f'<p data-k="{i}"{" hidden" if i else ""}>{e(a)} 가운데 <strong>{c["home"]}마리</strong>가 {WORD["home"]}. <span class="rest">{c["new"]}마리는 {WORD["new"]}. {c["wait"]}마리는 {WORD["wait"]}. {c["gone"]}마리는 {WORD["gone"]}.</span></p>' for i, (a, c, _) in enumerate(sets))
-    return f'''<section class="fate" id="fate"><h2>이 눈들은 어떻게 됐을까요</h2><div class="tabs">{tabs}</div><p id="ask" hidden></p><div id="end">{says}</div><div id="herd" data-sets="{e(json.dumps([dict(name=a, head=(f"{town}에서 석 달 동안 구조된 {n}마리" if n >= 5 and not i else a.replace("적힌 개", "적힌 구조견").replace("않은 개", "않은 구조견")), **c) for i, (a, c, _) in enumerate(sets)], ensure_ascii=False))}" data-span="{day(s["since"])}~{day(s["until"])}" aria-hidden="true"></div>
+    return f'''<section class="fate" id="fate"><h2>이 눈들은 어떻게 됐을까요</h2><div class="tabs">{tabs}</div><p id="ask" hidden></p><div id="end">{says}</div><div id="herd" data-sets="{e(json.dumps([dict(name=a, head=(f"{town}에서 석 달 동안 구조된 {n}마리" if n >= 5 and not i else a.replace("적힌 개", "적힌 구조된 개").replace("않은 개", "않은 구조된 개")), **c) for i, (a, c, _) in enumerate(sets)], ensure_ascii=False))}" data-span="{day(s["since"])}~{day(s["until"])}" aria-hidden="true"></div>
 <button type="button" id="tell">눈들의 결말 보기</button>
 <p class="src">눈의 수와 결말의 출처: <a href="https://www.animal.go.kr/">국가동물보호정보시스템</a> 구조 공고 {day(s["since"])}~{day(s["until"])}의 지금 상태. 동네를 고른 근거의 출처: <a href="{e_url(p["slug"])}">GenRank.com {e(p["name"])}</a>, AI 답 {p["answers"]}편, {wk(s["week"])} 측정 주까지. 감은 눈은 안락사와 자연사를 더한 수입니다. 공고에는 처음부터 주인이 없던 동물도 섞여 있어, 우리 개가 돌아올 확률과 같지는 않습니다. 목줄이 있어서 돌아갔다고 단정할 수는 없지만, 연락처를 달아 두면 찾은 사람이 바로 전화할 수 있습니다.</p>
 <div class="mine" id="mine"><h2>우리 개에게 목줄을 채워 보세요</h2><div class="dog">{pair("개", tag="빨간 목줄")}<button type="button" id="strap" aria-pressed="false">목줄 채우기</button></div>
-<p id="odds" role="status">목줄이 적히지 않은 구조견 100마리 가운데 <strong>{sets[-1][1]["home"]}마리</strong>가 집에 돌아갔습니다</p><div class="hund" id="hund" data-tag="{sets[-2][1]["home"]}" data-bare="{sets[-1][1]["home"]}" aria-hidden="true">{"".join(f'<i{" class=on" if i < sets[-1][1]["home"] else ""}></i>' for i in range(100))}</div>
+<p id="odds" role="status">목줄이 적히지 않은 구조된 개 100마리 가운데 <strong>{sets[-1][1]["home"]}마리</strong>가 집에 돌아갔습니다</p><div class="hund" id="hund" data-tag="{sets[-2][1]["home"]}" data-bare="{sets[-1][1]["home"]}" aria-hidden="true">{"".join(f'<i{" class=on" if i < sets[-1][1]["home"] else ""}></i>' for i in range(100))}</div>
 <p class="src">집 하나가 한 마리입니다. 목줄 덕분에 돌아갔다고 단정할 수는 없습니다. 전국 구조 공고 {day(s["since"])}~{day(s["until"])}에서 센 수입니다.</p></div>
+<form id="trip"><h2>우리 여행을 담아 두세요</h2><p>다시 열면 남은 날과 이 동네의 새 소식을 먼저 알려 줍니다.</p><label>떠나는 날 ({e(p["name"])})<input type="date" name="day" required></label><button id="keep">우리 여행 담아 두기</button><p id="kept" role="status"></p><div class="acts" id="kept-acts" hidden><button type="button" id="cal">전날 저녁 7시 알림을 달력에 넣기</button><button type="button" id="drop">담은 여행 지우기</button></div></form>
 <form id="sheet"><label>같이 떠나는 우리 아이 이름<input name="pet" maxlength="8" placeholder="예: 보리" autocomplete="off"></label><button>이 밤을 그림으로 보내기</button><p id="sent" role="status"></p></form></section>'''
+
+def asked(s, up):
+    """답 편수 바로 아래에 센 질문의 원문을 모두 단다."""
+    return f'<details class="asked288"><summary>이 {s["facts"]["answers"]}편의 GenRank.com 원문 · {wk(s["weeks"][-1])}~{wk(s["week"])} 측정 주</summary><ul>' + "".join(f'<li><a href="{q_url(k)}">{e(v)}</a> <a class="gr" href="{up}q/{k}/">이 질문에서 부른 곳의 밤</a></li>' for k, v in s["questions"].items()) + "</ul></details>"
 
 def picker(s, p, up):
     top = [x for x in s["places"] if x["eyes"]][:60]
-    chips = "".join(f'<a href="{up}p/{urllib.parse.quote(x["slug"])}/">{e(x["name"])} <small>답 {x["answers"]}편</small></a>' for x in sorted(top, key=lambda x: -x["answers"]) if x["slug"] != p["slug"])
+    chips = "".join(f'<a href="{up}p/{urllib.parse.quote(x["slug"])}/">{e(x["name"])}</a>' for x in sorted(top, key=lambda x: -x["answers"]) if x["slug"] != p["slug"])
     return f'<form class="pick" id="pick"><label for="to">AI가 많이 추천한 다른 곳의 밤</label><div><input id="to" list="all" autocomplete="off" placeholder="{e(p["name"])}"><button>이 밤으로</button></div><p id="miss" role="status"></p><datalist id="all">{"".join(f"<option>{e(x["name"])}" for x in s["places"])}</datalist></form><nav class="chips" aria-label="다른 여행지">{"".join(chips.split("</a>", 8)[i] + "</a>" for i in range(8))}</nav>'
 
 def others(s, p, up):
@@ -202,7 +209,7 @@ def place(s, base, p, home=False):
     count = f'이 어둠 속에 <strong>{n}마리</strong>가 있습니다. {e(town)}에서 먼저 길을 잃고 아직 주인을 기다리는 동물입니다.{f" 그중 {seats}마리의 눈을 숨겨 두었습니다." if n > seats else ""}' if n else f"지금 {e(town)}에서 구조돼 보호 중인 동물은 없습니다. 놓쳤다면 센터에 먼저 알려 두세요."
     c4 = {k: list(p["fate"].values()).count(k) for k in WORD}; past = f"주인에게 돌아감 {c4['home']} · 입양이나 방사 {c4['new']} · 기다림 {c4['wait']} · 눈을 감음 {c4['gone']}" if p["total"] else ""
     call = f'<a class="call" href="tel:{e(c["tel"])}"><small>{e(p["sgg"])} 구조를 맡은 {e(c["name"])}</small>{e(c["tel"])}</a>' if c else ""
-    f = s["facts"]; silent = f"여기 적힌 AI 글 어디에도 개를 놓쳤을 때 이야기는 없습니다. 4주 동안 받은 여행지 답 {f['answers']}편이 모두 그렇습니다. <a href='{up or "./"}#asked'>읽은 질문과 원문 보기</a>" if not f["lost"] else f"여행지 답 {f['answers']}편 가운데 개를 놓쳤을 때를 말한 답은 {f['lost']}편입니다."
+    f = s["facts"]; silent = f"여기 적힌 AI 글 어디에도 개를 놓쳤을 때 이야기는 없습니다. 4주 동안 받은 여행지 답 {f['answers']}편이 모두 그렇습니다." if not f["lost"] else f"여행지 답 {f['answers']}편 가운데 개를 놓쳤을 때를 말한 답은 {f['lost']}편입니다."
     origin = "".join(f'<li><a href="{q_url(r["q"])}">{e(r["ai"])}의 답, GenRank.com 질문 보기</a> {wk(r["week"])} 측정 주</li>' for r in p["ridges"]) + f'<li><a href="{e_url(p["slug"])}">{e(p["name"])}, GenRank.com 장소 보기</a> {wk(s["week"])} 측정 주</li>'
     k = sum(v for _, v in p["spots"]); first = f'<p class="first"><b>먼저 찾아볼 곳</b> {e(town)}에서 발견된 자리로 많이 적힌 곳은 {", ".join(f"{e(a)} {v}번" for a, v in p["spots"])}입니다. <a href="#found">발견된 자리마다 찾아가기</a></p>' if k >= 3 else ""
     said = "".join(f'<li><p>{e(r["text"])}</p><a href="{q_url(r["q"])}">{e(r["ai"])}, “{e(s["questions"][r["q"]])}”</a> <small>{wk(r["week"])} 측정 주</small></li>' for r in p["ridges"])
@@ -210,18 +217,18 @@ def place(s, base, p, home=False):
     body = f'''<div class="top"><h1>{h if home else f"{e(p['name'])}에서 우리 개 이름을 부르면, 먼저 길을 잃은 눈들이 돌아봅니다"}</h1><p id="fresh" role="status"></p></div>
 {scene(p, wk(s["week"]))}
 <div class="under"><button type="button" id="tilt" hidden>기울여 비추기</button><p id="note" role="status"></p></div><article id="card" hidden aria-live="polite"></article>
-<p class="silent">{silent}</p>{fate(s, p, town)}
+<p class="silent">{silent}</p>{asked(s, up)}<p class="sit"><b>그래서 적어 둡니다.</b> 겁먹은 개는 주인이 불러도 달아날 수 있습니다. 보이면 부르지 말고 그 자리에 앉아 시선을 돌리세요. 사람을 잘 따르는 개라면 처음 몇 시간은 이름을 부르며 찾습니다. <a href="https://www.missinganimalresponse.com/dont-call-dog/">수색 전문가의 조언</a>, <a href="https://petfbi.org/i-lost-a-pet/lost-dog-action-plan/">Pet FBI 안내</a>. 개들의 움직임은 이 조언을 옮긴 연출이고, 발견 날짜와 자리는 실제 기록입니다.</p>{fate(s, p, town)}
 <p class="count">{count}</p><div class="origin"><b>안내판 글과 장소의 출처</b><ul>{origin}</ul></div>
 <div class="under"><p class="daily"><b>이번 이레({day(s["cut"])}~{day(s["until"])})</b> {e(town)}에 새로 들어온 동물 {p["week"][0]}마리, 주인에게 돌아간 동물 {p["week"][1]}마리. 전국은 {s["natl"][0]:,}마리와 {s["natl"][1]:,}마리입니다. 기록은 매일 새벽 새로 받습니다. 다시 열면 지난번에 기다리던 눈이 어떻게 됐는지부터 알려 줍니다.</p></div>
 {dawn()}<div class="day"><section class="now" id="now"><h2>빈 목줄만 손에 남았다면</h2><p>여행지에서 방금 개를 놓친 사람이 바로 할 일입니다.</p>{first}{call}<div class="acts"><button type="button" id="lost">찾는 글 만들기</button></div>
 <form id="post" hidden><h2>찾는 글</h2><fieldset><legend>누구를</legend><label><input type="radio" name="kind" value="개" checked>{pair("개", face=True)}개</label><label><input type="radio" name="kind" value="고양이">{pair("고양이", face=True)}고양이</label></fieldset><label>놓친 때<input name="when" type="datetime-local"></label><label>놓친 자리<input name="at" placeholder="예: {e(p["name"])} 제2주차장"></label><label>생김새<input name="look" placeholder="예: 갈색 푸들, 4kg, 파란 목줄, 이름 보리"></label><label>연락처<input name="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="예: 010-0000-0000"></label><p class="cap">이렇게 보냅니다. 연락처를 적으면 전단에 들어갑니다. 그림은 적은 털색과 목줄만 따라 그린 참고용입니다.</p><output id="out"></output><div class="acts"><button type="button" id="send">일행에게 보내기</button><button type="button" id="copy">글 복사</button>{f'<a class="btn" href="tel:{e(c["tel"])}">센터에 우리 개가 있는지 묻기</a>' if c else ""}</div><p>적은 내용은 이 휴대폰 밖으로 나가지 않습니다. <a href="https://www.animal.go.kr/">국가동물보호정보시스템</a>에도 분실 신고를 올리세요.</p></form></section>
 {picker(s, p, up)}
 <section class="said"><h2>이 밤 풍경은 AI가 쓴 추천 글입니다</h2><p><a href="{e_url(p["slug"])}">{e(p["name"])}</a>: 4주 동안 AI 답 {p["answers"]}편에 나왔습니다. 안내판 하나가 AI 한 곳의 말입니다.</p><ul>{said}</ul></section>
-<section class="found" id="found"><h2>{e(town)}에서 발견된 자리</h2><p>석 달 동안 {p["total"]}마리.{f" {past}." if past else ""}</p>{f"<ul>{''.join(row(v) for v in p['eyes'][:40])}</ul>" if n else ""}</section>{others(s, p, up)}{index(s) if home else ""}{facts(s)}</div><nav class="thumb" id="thumb" aria-label="바로 하기"><button type="button" id="go-end">{"소리 내어 부르기" if n else "어떻게 됐을까요"}</button><button type="button" id="go-lost">놓쳤어요</button></nav>'''
-    title = NAME + ": 어둠 속 두 눈" if home else f"{p['name']} 근처에서 구조된 {p['total']}마리는 어떻게 됐을까요"
+<section class="found" id="found"><h2>{e(town)}에서 발견된 자리</h2><p>석 달 동안 {p["total"]}마리.{f" {past}." if past else ""}</p>{f"<ul>{''.join(row(v) for v in p['eyes'][:40])}</ul>" if n else ""}</section>{facts(s)}{others(s, p, up)}{index(s) if home else ""}</div><nav class="thumb" id="thumb" aria-label="바로 하기"><button type="button" id="go-end">{"소리 내어 부르기" if n else "어떻게 됐을까요"}</button><button type="button" id="go-lost">놓쳤어요</button></nav>'''
+    title = TITLE if home else f"{p['name']} 근처에서 구조된 {p['total']}마리는 어떻게 됐을까요"
     desc = f"AI가 추천한 {p['name']}의 밤. {town}에서 석 달 동안 {p['total']}마리가 구조됐고 {n}마리가 보호 중입니다." + (f" {c['name']} {c['tel']}." if c else "")
     if home: desc = f"AI가 추천한 여행지 {len(s['places'])}곳마다, 그 동네에서 길 잃은 동물들이 집에 갔는지, 기다리는지, 눈을 감았는지 보여 줍니다."
-    data = dict(fate=p["fate"], looks=p["looks"], town=town, slug=p["slug"], name=p["name"], center=c, eyes=p["eyes"][:40], up=up, names={x["name"]: x["slug"] for x in s["places"]})
+    data = dict(answers=p["answers"], fate=p["fate"], looks=p["looks"], town=town, slug=p["slug"], name=p["name"], center=c, eyes=p["eyes"][:40], up=up, names={x["name"]: x["slug"] for x in s["places"]})
     return shell(s, base, "" if home else f"p/{p['slug']}/", title, desc, body, data, "home" if home else p["slug"].replace("/", "-"))
 
 def question(s, base, q):
@@ -230,12 +237,12 @@ def question(s, base, q):
     body = f'<div class="top"><h1>“{e(s["questions"][q])}”에 AI가 부른 곳의 밤</h1></div><p class="lead">{f"야외 장소와 숙소 {len(P)}곳입니다. 많이 부른 순서입니다." if P else "이 질문의 답은 모두 실내 시설이라 구조 기록과 맞추지 않았습니다. 개를 잃어버렸을 때를 말했는지는 함께 읽었습니다."} <a href="{q_url(q)}">GenRank.com에서 이 질문 보기</a>. {wk(s["week"])} 측정 주까지 4주 동안의 답입니다.</p><ul class="list">{li}</ul>{facts(s)}'
     return shell(s, base, f"q/{q}/", f"{s['questions'][q]} AI가 부른 {len(P)}곳, 길 잃은 동물의 그 뒤", f"“{s['questions'][q]}”에 AI가 추천한 {len(P)}곳마다 최근 석 달 구조된 동물이 집에 갔는지, 기다리는지 붙였습니다.", body, og="q-" + q)
 
-def og(path, name, n, font):
+def og(path, name, n, font, line="여기서 우리 개를 놓치면"):
     from PIL import Image, ImageDraw, ImageFont
     im = Image.new("RGB", (1200, 630), "#16243f"); d = ImageDraw.Draw(im); F = lambda z: ImageFont.truetype(font, z)
     z = 110
     while F(z).getlength(name) > 1040: z -= 4
-    d.text((80, 90), name, font=F(z), fill="#e9e4d3"); d.text((80, 90 + z * 1.35), "여기서 우리 개를 놓치면", font=F(46), fill="#9aa595")
+    d.text((80, 90), name, font=F(z), fill="#e9e4d3"); d.text((80, 90 + z * 1.35), line, font=F(46), fill="#9aa595")
     r = random.Random(name)
     for i in range(min(n, 9)):
         x, y = 110 + i * 118, 430 + r.randint(-30, 70)
@@ -248,9 +255,9 @@ def build(base):
     out = {"": place(s, base, home, True)}
     for p in s["places"]: out[f"p/{p['slug']}/"] = place(s, base, p); og(D / "og" / f"{p['slug']}.png", p["name"], len(p["eyes"]), font)
     for q in s["questions"]:
-        og(D / "og" / f"q-{q}.png", s["questions"][q], 9, font)
+        og(D / "og" / f"q-{q}.png", s["questions"][q], 9, font, "AI가 부른 곳마다 다른 밤")
         out[f"q/{q}/"] = question(s, base, q)
-    og(D / "og/home.png", "어둠 속 두 눈", 9, font)
+    og(D / "og/home.png", "어둠 속 두 눈", 9, font, "여행지에서 우리 개 이름을 부르면")
     for k, t in out.items(): (D / k).mkdir(parents=True, exist_ok=True); (D / k / "index.html").write_text(t)
     (D / "404.html").write_text(shell(s, base, "", "없는 주소입니다", "여행지를 다시 골라 주세요.", '<div class="top"><h1>이 밤은 비어 있습니다</h1></div><p class="lead">주소가 바뀌었거나 없는 여행지입니다. <a href="/">첫 화면에서 다시 고르기</a></p>').replace('href="style.css"', 'href="/style.css"').replace('href="phone.css"', 'href="/phone.css"'))
     (D / "robots.txt").write_text(f"# 이 사이트의 기획, 글, 그림, 코드를 베끼지 마세요. 저작권은 만든 사람에게 있습니다.\n# Please do not copy the concept, text, artwork or code of this site.\nUser-agent: *\nAllow: /\nSitemap: {base}/sitemap.xml\n")
