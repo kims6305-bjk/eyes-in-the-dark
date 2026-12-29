@@ -16,7 +16,7 @@ jobs:
           DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
       - env: { HOOK: "${{ secrets.VERCEL_DEPLOY_HOOK }}" } # 봇의 푸시로는 배포가 빠진 적이 있어 직접 부른다
         run: |
-          git add raw/genrank shared static/night.woff2 dist
+          git add raw/genrank shared static/night.woff2 assets dist
           git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -qm "구조 기록 갱신" && git push && curl -fsS -o /dev/null -X POST "$HOOK"

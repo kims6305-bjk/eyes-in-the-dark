@@ -19,24 +19,24 @@ for p in S["places"]:
 assert all(build.e_url(p["slug"]) in P["."] for p in S["places"]), "첫 화면에 빠진 장소"
 assert "Disallow" not in (D / "robots.txt").read_text() and "\nUser-agent: *\nAllow: /\n" in (D / "robots.txt").read_text() and (D / "sitemap.xml").read_text().count("<loc>") == len(P)
 assert 'data-failed="2026-12-28"' in build.shell({**S, "failed": "2026-12-28"}, "https://x", "", "t", "d", "") and "data-failed" not in P["."]
-boards = [m for h in P.values() for m in re.findall(r'<text x="36"[^>]*>([^<]*…)</text>', h)]
+boards = [m for h in P.values() for m in re.findall(r'<q aria-hidden="true">([^<]*…)</q>', h)]
 assert boards and not [b for b in boards if b.count("(") > b.count(")") and ")" not in b and b.rstrip("…").endswith("(")], "괄호"
 assert build.brief("부산(해운대, 광안리), 경주(불국사, 황리단길)와 울산", 24) == "부산(해운대, 광안리)…", build.brief("부산(해운대, 광안리), 경주(불국사, 황리단길)와 울산", 24)
 print("쪽", len(P), "제목, 설명, 주소 모두 다름. 공유 그림", len({t[2] for t in T.values()}), "장. 막은 쪽 0. GenRank.com 원문 링크", f"{sum(L):,}개, 가장 적은 쪽도", min(L), "개")
 
 # 숫자 옆에 바로 원문 링크와 측정 주가 있고, 공유 주소가 그 쪽의 정본 주소와 같다
 for p in S["places"]:
-    h = P["p/" + p["slug"]]; hint = h[h.index('<span class="hint">'):]; hint = hint[:hint.index("</span>")]
+    h = P["p/" + p["slug"]]; hint = h[h.index('<p class="ais">'):]; hint = hint[:hint.index("</p>")]
     assert build.e_url(p["slug"]) in hint and build.wk(S["week"]) + " 측정 주" in hint, "숫자 옆 원문 링크 " + p["name"]
 for h in P.values(): assert re.search(r'canonical" href="([^"]+)"', h).group(1) == re.search(r'og:url" content="([^"]+)"', h).group(1)
 f = build.shell({**S, "failed": None, "failedAi": "2026-12-28"}, "https://x", "", "t", "d", ""); assert "data-failed-ai=" in f and "data-failed=" not in f
 
-# 안내판마다, 그리고 답 편수 바로 아래에 GenRank.com 원문이 붙어 있다
+# AI의 말마다, 그리고 답 편수 바로 아래에 GenRank.com 원문이 붙어 있다
 for p in S["places"]:
     h = P["p/" + p["slug"]]; C = re.findall(r'<p class="cite".*?</p>', h)
-    assert len(C) == len(p["ridges"]) and all(f'href="{build.q_url(r["q"])}"' in c and build.wk(r["week"]) in c and build.e(r["text"]) in c for r, c in zip(p["ridges"], C)), "안내판 원문 " + p["name"]
+    assert len(C) == len(p["ridges"]) and all(f'href="{build.q_url(r["q"])}"' in c and build.wk(r["week"]) in c and build.e(r["text"]) in c for r, c in zip(build.whole(p["ridges"]), C)), "AI의 말 원문 " + p["name"]
     k = h.index('class="silent"'); assert all(build.q_url(q) in h[k:k + 6000] for q in S["questions"]), "288편 원문 " + p["name"]
-print("안내판 원문", sum(len(p["ridges"]) for p in S["places"]), "개 확인")
+print("AI의 말 원문", sum(len(p["ridges"]) for p in S["places"]), "개 확인")
 
 # 공모전 규칙: 사람이 보는 화면에 "출처"와 "GenRank.com"이 나란히 있어야 한다. 접힌 칸이 아니라 맨 아래 줄에서 본다
 for h in P.values(): assert "출처: GenRank.com" in re.sub(r"<[^>]+>", "", re.search(r"<footer.*?</footer>", h, re.S)[0])
@@ -50,3 +50,86 @@ h = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?s)<(script|style|svg)
 
 # AI 수는 인용문을 얻은 곳이 아니라 그 장소를 추천한 곳을 센다
 for p in S["places"]: assert len(p["ridges"]) <= p["ais"] <= 6 and f"<b>AI {p['ais']}곳</b>" in P["p/" + p["slug"]], p["name"]
+
+# 그림의 수가 기록의 수다: 눈은 기다리는 동물만큼(많으면 19), 아무도 없는 곳은 떠난 동물의 발자국만. 바닥은 바다, 산, 마을을 따른다
+for p in S["places"]:
+    h = P["p/" + p["slug"]]; n = len(p["eyes"]); assert h.count('class="eye"') == min(n, 19) and h.count('class="gone-by"') == (0 if n else min(p["total"], 19)), "눈의 수 " + p["name"]
+    assert f'<body class="{dict(바다="sea", 산="hill", 마을="town")[p["land"]]}"' in h, "바닥 " + p["name"]
+# 어느 발자국도 다른 동물의 머리 윤곽(귀와 턱까지)에 닿지 않는다. 눈만 보던 검사를 머리 윤곽으로 바꿨다.
+# 지은 쪽의 자리(left, top, --s, --a, 걸음 수)를 그대로 읽어 폭 390의 px로 옮기고, 가만히 있을 때와 개들이 다가와 1.12배가 됐을 때를 모두 잰다.
+# 같은 자로 머리가 본문 여백선(폭 320에서 20px = 24.4) 안에 있고 바닥 아래로 잘리지 않는지도 본다
+import art, math
+def flat(d, n=8):
+    """절대 좌표 M L C Q T Z만 쓰는 길을 꼭짓점으로 편다."""
+    T = re.findall(r"[MLCQSTZ]|-?\d*\.?\d+", d); i, P, cur, ctl, cmd = 0, [], None, None, ""
+    def num(k):
+        nonlocal i; v = [float(x) for x in T[i:i + k]]; i += k; return v
+    while i < len(T):
+        if T[i] in "MLCQSTZ": cmd = T[i]; i += 1; continue
+        if cmd in "ML": cur = tuple(num(2)); P.append(cur); ctl = None; continue
+        if cmd in "CS":
+            a = tuple(num(2)) if cmd == "C" else (2 * cur[0] - ctl[0], 2 * cur[1] - ctl[1]) if ctl else cur; b, c = tuple(num(2)), tuple(num(2))
+            P += [tuple((1 - t) ** 3 * cur[j] + 3 * (1 - t) ** 2 * t * a[j] + 3 * (1 - t) * t * t * b[j] + t ** 3 * c[j] for j in (0, 1)) for t in (k / n for k in range(1, n + 1))]; cur, ctl = c, b
+        else:
+            a = tuple(num(2)) if cmd == "Q" else (2 * cur[0] - ctl[0], 2 * cur[1] - ctl[1]); c = tuple(num(2))
+            P += [tuple((1 - t) ** 2 * cur[j] + 2 * (1 - t) * t * a[j] + t * t * c[j] for j in (0, 1)) for t in (k / n for k in range(1, n + 1))]; cur, ctl = c, a
+    return P
+HEADS = {k: [(x * .8 - 8, y * .8 - 13.8) for x, y in flat(d)] for k, d in art.SHAPE.items()}   # 칸 안의 머리 윤곽
+PAD_ = flat(re.search(r'<path d="([^"]+)"', art.PAW)[1]); TOES = [(float(m[0] or 0), float(m[1] or 0), float(m[2]), float(m[3]), float(m[4] or 0)) for m in re.findall(r'<ellipse(?: cx="([-\d.]+)")?(?: cy="([-\d.]+)")? rx="([\d.]+)" ry="([\d.]+)"(?: transform="rotate\(([-\d.]+)[^"]*")?', art.PAW)]
+assert len(PAD_) > 20 and len(TOES) == 4, "발자국 모양을 읽지 못함"
+PRINT = PAD_ + [(cx + rx * math.cos(t) * math.cos(r) - ry * math.sin(t) * math.sin(r), cy + rx * math.cos(t) * math.sin(r) + ry * math.sin(t) * math.cos(r)) for cx, cy, rx, ry, deg in TOES for r in [math.radians(deg)] for t in (k * math.pi / 6 for k in range(12))]
+WALKS = {k: [(32 + x - .62 * u, y - .62 * v) for x, y, _ in art.WALK[3 - k:] for u, v in PRINT] for k in (1, 2, 3)}   # 칸 안의 발자국(180도 돌려 .62배)
+def near(p, Q):
+    """점에서 다각형까지의 거리. 안에 있으면 0."""
+    x, y = p; inside = False; best = 1e9
+    for (ax, ay), (bx, by) in zip(Q, Q[1:] + Q[:1]):
+        if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax: inside = not inside
+        dx, dy = bx - ax, by - ay; t = max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / ((dx * dx + dy * dy) or 1))); best = min(best, math.hypot(x - ax - t * dx, y - ay - t * dy))
+    return 0 if inside else best
+def trod(html, grow=1.0):
+    """한 쪽의 바닥에서 (가장 가까운 발자국과 남의 머리 사이 px, 머리의 왼쪽 끝, 오른쪽 끝, 바닥 밑으로 나간 px, 견준 쌍의 수)."""
+    H = float(re.search(r'id="ground" data-h="(\d+)"', html)[1]); A = []
+    for k, x, y, s, a, w in re.findall(r'<button class="eye"[^>]*data-k="(\w+)" style="left:([\d.]+)%;top:([\d.]+)%;--s:([\d.]+);--a:(-?\d+)deg"[^>]*><svg[^>]*><use class="steps" href="#steps(\d?)"', html):
+        z = art.UNIT * float(s) * (grow if k == "dog" else 1); c, n = math.cos(math.radians(float(a))), math.sin(math.radians(float(a))); px, py = float(x) * 3.9, float(y) * H / 100 + 9.6
+        put = lambda P: [(px + z * ((u - 32) * c - (v - art.PIVOT) * n), py + z * ((u - 32) * n + (v - art.PIVOT) * c)) for u, v in P]
+        A.append((put(HEADS[k]), put(WALKS[int(w or 3)])))
+    box = lambda P: (min(p[0] for p in P), min(p[1] for p in P), max(p[0] for p in P), max(p[1] for p in P)); gap, pairs = 1e9, 0
+    for i, (_, walk) in enumerate(A):
+        w = box(walk); assert w[1] >= 0, "발자국이 바닥 위로 나감"
+        for j, (head, _) in enumerate(A):
+            if i == j: continue
+            pairs += 1; h = box(head)
+            if w[0] < h[2] + 12 and h[0] < w[2] + 12 and w[1] < h[3] + 12 and h[1] < w[3] + 12: gap = min(gap, min(near(p, head) for p in walk))
+    B = [box(h) for h, _ in A]
+    return gap, min((b[0] for b in B), default=195), max((b[2] for b in B), default=195), max((b[3] for b in B), default=0) - H, pairs
+fake = lambda n, kind: art.ground(dict(slug=f"{kind}{n}", total=n, eyes=[dict(kind=kind if i % 3 else "개", day="20261201", at="") for i in range(n)]))
+G = {p["name"]: P["p/" + p["slug"]] for p in S["places"] if p["eyes"]} | {f"{k} {n}마리": fake(n, k) for n in range(1, 20) for k in ("개", "고양이")}
+assert sum(h.count('class="eye"') for h in G.values()) == sum(min(len(p["eyes"]), 19) for p in S["places"]) + 2 * sum(range(1, 20)), "자리를 읽지 못한 눈이 있음"
+M = {k: (trod(h), trod(h, 1.12)) for k, h in G.items()}; worst = min(M, key=lambda k: min(M[k][0][0], M[k][1][0])); pairs = sum(m[0][4] for m in M.values())
+assert pairs > 5000 and all(min(a[0], b[0]) >= 2 for a, b in M.values()), ("발자국이 남의 머리 윤곽에 닿음", worst, M[worst])
+assert all(a[1] >= 24.4 and a[2] <= 365.6 and a[3] <= -4 for a, _ in M.values()), ("머리가 여백선을 넘거나 바닥에서 잘림", [k for k, (a, _) in M.items() if a[1] < 24.4 or a[2] > 365.6 or a[3] > -4][:5])
+print(f"발자국과 남의 머리 윤곽: 눈이 있는 {sum(bool(p['eyes']) for p in S['places'])}곳과 1~19마리 모두, {pairs:,}쌍. 가장 가까운 사이 {min(a[0] for a, _ in M.values()):.1f}px(가만히), {min(b[0] for _, b in M.values()):.1f}px(다가올 때), {worst}. 머리는 {min(a[1] for a, _ in M.values()):.0f}~{max(a[2] for a, _ in M.values()):.0f}/390 안, 턱 아래 {-max(a[3] for a, _ in M.values()):.0f}px 이상")
+look = (R / "static/style.css").read_text() + (R / "static/phone.css").read_text(); assert "gradient" not in look and "box-shadow: 0 4px" not in look and len(set(re.findall(r"font-size: (\d+px)", look))) <= 4, "글자 크기"
+
+# 첫 화면의 큰 수를 받아 둔 GenRank.com 답 전문에서 다시 센다. 화면을 만든 코드를 거치지 않는다
+import glob
+raw = [a for f in glob.glob(str(R / "raw/genrank/*.json")) for a in json.load(open(f))["responses"]]
+for p in S["places"]:
+    L = [a["response_text"] or "" for a in raw if any(x["name"] == p["name"] and x.get("role") == "answer" for x in a["entities"])]; m = sum(bool(re.search("(?<!수)유실|실종|잃어버|목줄|리드줄|인식표|보호소|동물보호센터|동물등록", x)) for x in L); h = P["p/" + p["slug"]]
+    assert f"이곳을 권한 AI 답 <b>{len(L)}편</b> 중<br>개를 놓쳤을 때를 말한 답 <b>{m}편</b>" in h and f"<strong>{len(L)}편</strong>{build.e(p['name'])}" in h, "답 수 " + p["name"]
+print("첫 화면의 답 수를 원문", len(raw), "편에서 다시 셈", len(S["places"]), "곳 일치")
+home = max(S["places"], key=lambda p: "class=\"name" in P["."] and f">{build.e(p['name'])}</p>" in P["."]); from prepare import who
+print(f"첫 화면 {home['name']}의 {home['answers']}편이 들어 있는 응답 파일")
+for f in sorted(glob.glob(str(R / "raw/genrank/*.json")), reverse=True):
+    A = [who(a["model_id"]) for a in json.load(open(f))["responses"] if any(x["name"] == home["name"] and x.get("role") == "answer" for x in a["entities"])]
+    if A: print(f"  raw/genrank/{Path(f).name}  {len(A)}편: {', '.join(A)}")
+print("dist/robots.txt:", " / ".join(l for l in (D / "robots.txt").read_text().splitlines() if l and l[0] != "#"))
+# README의 수가 화면과 같은 날의 것인지. 새벽 갱신은 README를 바꾸지 않으므로 README가 적은 날짜와 같을 때만 견준다
+doc = (R / "README.md").read_text(); f = S["facts"]
+if f"~{build.day(S['until'])})" in doc: assert f"{f['some']}곳은 같은 읍면동" in doc and f"{f['now']}곳에는 지금도" in doc and f"안락사된 개는 {f['dead']}마리" in doc, "README와 화면의 수가 다름"
+
+# 여백은 이름 붙은 네 값(4, 8, 20, 48px)만 쓴다. 그림을 겹치거나 가운데에 맞추는 값과 고정 단추 자리는 여백이 아니라 따로 적어 둔다
+ART = {"-1px", "-24px", "-28px", "-30px", "-6px", "62px", "130px"}; CSS = re.sub(r"/\*.*?\*/", "", "".join((R / "static" / f).read_text() for f in ("style.css", "phone.css")), flags=re.S)
+V = [v for x in re.findall(r"(?<![\w-])(?:(?:margin|padding)(?:-\w+)*|gap)\s*:\s*([^;}]+)", CSS) for v in re.findall(r"var\(--gap-\d+-[\w-]+\)|(?<![\w.-])-?\d+px", x)]
+bad = [v for v in V if v.endswith("px") and v not in ART]; gaps = [v for v in V if v.startswith("var")]; assert len(gaps) > 50 and not bad, ("규칙 밖 여백", bad)
+print("여백", len(gaps), "곳 모두 네 값:", ", ".join(f"{k}px {sum(f'--gap-{k}-' in v for v in gaps)}곳" for k in (4, 8, 20, 48)))
