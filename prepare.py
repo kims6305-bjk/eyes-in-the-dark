@@ -23,6 +23,7 @@ SPOT = [("아파트와 빌라", "아파트|빌라|주공|자이|푸르지오|맨
 FATE = {"종료(반환)": "home", "종료(입양)": "new", "종료(기증)": "new", "종료(방사)": "new", "보호중": "wait", "종료(안락사)": "gone", "종료(자연사)": "gone"}
 TAG, NOTAG = re.compile("목줄|목걸이|하네스|인식표"), re.compile("(목줄|목걸이|하네스|인식표)[^.,]{0,6}(없|미착용|x|X|안 ?함)")
 LOST = re.compile("(?<!수)유실|실종|잃어버|목줄|리드줄|인식표|보호소|동물보호센터|동물등록")  # 개를 놓쳤을 때를 말한 답을 고르는 말
+SAME = {"동구", "서구", "남구", "북구", "중구", "강서구", "고성군"}  # 여러 시도에 있는 이름. 주소표에 시도(sido)가 있어야 한다
 def spot(at): return next((n for n, pat in SPOT if re.search(pat, at)), None)
 
 def core(name):
@@ -66,10 +67,12 @@ def main():
                 if who(a["model_id"]) and len(q) >= 14 and who(a["model_id"]) not in ridges: ridges[who(a["model_id"])] = dict(ai=who(a["model_id"]), week=w, q=s, text=q)
         if not ridges: skipped += 1; continue
         s, dongs = r["sgg"], r["dong"]
-        inside = [i for i in I if s in i["orgNm"] or s in i["happenPlace"] or (s in ("제주시", "서귀포시") and "제주" in i["orgNm"] and s in i["happenPlace"])]
+        assert s not in SAME or r.get("sido"), ("주소표에 시도가 없음", r["n"])
+        inside = [i for i in I if r.get("sido", "") in i["orgNm"] + i["happenPlace"] and (s in i["orgNm"] or s in i["happenPlace"] or (s in ("제주시", "서귀포시") and "제주" in i["orgNm"] and s in i["happenPlace"]))]
         pat = re.compile(r["pat"])
         near = [i for i in inside if pat.search(i["happenPlace"])]
-        c = Counter((i["careNm"], i["careTel"], i["careAddr"].strip()) for i in (near or inside)).most_common(1)
+        mine = lambda L: [i for i in L if s in i["orgNm"].split() or len(i["orgNm"].split()) == 1]  # 센터는 그 시군구가 낸 공고에서만 고른다
+        c = Counter((i["careNm"], i["careTel"], i["careAddr"].strip()) for i in (mine(near) or mine(inside))).most_common(1)
         for i in near: used[i["desertionNo"]] = i
         eyes = [dict(id=i["desertionNo"], day=i["happenDt"], at=i["happenPlace"].strip(), kind=i["upKindNm"], breed=i["kindNm"], color=i["colorCd"], sex={"M": "수컷", "F": "암컷"}.get(i["sexCd"], ""), tag=bool(TAG.search(i["specialMark"] or "") and not NOTAG.search(i["specialMark"] or "")), mark=told(re.sub(r"\s+", " ", i["specialMark"] or "").strip()[:90]), care=i["careNm"], tel=i["careTel"])
                 for i in sorted(near, key=lambda i: i["happenDt"], reverse=True) if i["processState"] == "보호중"]

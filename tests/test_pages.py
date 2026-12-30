@@ -11,6 +11,11 @@ for i, n in enumerate(("제목", "설명", "공유 그림", "주소")): assert l
 for k, t in T.items():
     assert (D / "og" / urllib.parse.unquote(t[2]).split("/og/")[1]).exists(), "그림 없음 " + k
     assert "noindex" not in P[k] and "https://www.genrank.com/ko-kr/" in P[k], k
+SI = {k: v["sido"] for k, v in json.loads((R / "shared/addr.json").read_text()).items() if v.get("sido")}  # 서울의 여러 구는 경기도 양주시의 보호센터가 맡는다
+assert all(SI[p["name"]] in p["center"]["addr"] or SI[p["name"]] == "서울" and "양주시" in p["center"]["addr"] for p in S["places"] if p["name"] in SI and p["center"]), "다른 시도의 보호센터"
+rd = (R / "README.md").read_text(); on_day = f"{int(S['until'][4:6])}월 {int(S['until'][6:])}일 구조 기록"
+for w in ("협재해수욕장", "을왕리해수욕장"):
+    p = next(p for p in S["places"] if w in p["slug"]); v = list(p["fate"].values()); assert on_day not in rd or f"| {w} | {p['answers']}편 | {p['total']}마리 | {v.count('wait')}마리 | {p['center']['name']} {p['center']['tel']} |" in rd, ("README의 여행지 표", w)
 for p in S["places"]: assert p["name"].replace("&", "&amp;").replace("'", "&#x27;") in T["p/" + p["slug"]][0] and str(p["total"]) in T["p/" + p["slug"]][1], p["name"]
 L = [len(re.findall(r'href="https://www\.genrank\.com/ko-kr/[eq]/', h)) for h in P.values()]
 for p in S["places"]:
