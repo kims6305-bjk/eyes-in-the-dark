@@ -57,9 +57,9 @@ button:active, .btn:active, .call:active { transform: translateY(2px); }
 }
 .where { grid-area: day-what-ai-says; } .edge { grid-area: shoreline; } .ground { grid-area: night-waiting-eyes; } .say { grid-area: call-the-name; }
 .where { padding: var(--gap-20-same-story) var(--gap-20-same-story) 0; background: var(--sky); color: #fff; }
-.name { margin: 0 0 var(--gap-4-line); font-size: var(--text-20-button); line-height: 1.2; }   /* 어디: 결론을 받치는 작은 자리 */
+.name { margin: 0 0 var(--gap-8-attached); font-size: var(--text-20-button); line-height: 1.2; }   /* 어디: 결론을 받치는 작은 자리 */
 /* 결론 한 문장. 첫 줄은 작게 받치고, 둘째 줄 끝의 수가 띠에서 가장 크다. 이름을 부르면 집에 간 수가 그 자리를 잇는다 */
-.where .lead { margin: 0 0 var(--gap-20-same-story); font: 700 var(--text-20-button)/1.2 var(--text); }
+.where .lead { margin: 0 0 var(--gap-8-attached); font: 700 var(--text-20-button)/1.2 var(--text); }
 .where .lead::first-line { font-size: var(--text-16-body); font-weight: 400; }
 .where .lead b { font-weight: inherit; }
 .where .lead b:last-child { font: var(--text-34-small-number)/1 var(--title); letter-spacing: -.01em; white-space: nowrap; color: var(--eye); }
@@ -69,7 +69,7 @@ button:active, .btn:active, .call:active { transform: translateY(2px); }
 .ais small { font: var(--text-14-note) var(--text); white-space: nowrap; }
 .ais small::before { content: "· "; }                         /* 추천한 수와 잰 때는 다른 이야기다 */
 /* AI마다 한 마디. 한 장씩 옆으로 넘기고, 몇 번째인지 줄 끝에 적는다 */
-.voices { position: relative; display: flex; gap: var(--gap-20-same-story); margin: 0 calc(var(--gap-20-same-story) * -1); padding: 0 var(--gap-20-same-story); align-items: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: var(--gap-20-same-story); scrollbar-width: none; }
+.voices { position: relative; display: flex; gap: var(--gap-20-same-story); margin: var(--gap-8-attached) calc(var(--gap-20-same-story) * -1) 0; padding: 0 var(--gap-20-same-story); align-items: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: var(--gap-20-same-story); scrollbar-width: none; }
 .cite { flex: 0 0 100%; display: flex; flex-direction: column; margin: 0; scroll-snap-align: start; }
 .cite q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font: var(--text-16-body)/1.4 var(--text); quotes: "“" "”"; text-wrap: balance; }
 .cite a { display: inline-flex; align-items: center; gap: var(--gap-8-attached); min-height: 44px; font-size: var(--text-14-note); }

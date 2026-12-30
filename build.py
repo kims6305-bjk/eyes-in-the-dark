@@ -72,9 +72,9 @@ def shell(s, base, path, title, desc, body, data=None, og="home", land="바다")
 
 WORD = {"home": "주인에게 돌아갔습니다", "new": "입양되거나 풀려났습니다", "wait": "주인을 기다립니다", "gone": "눈을 감았습니다"}
 def hundred(c):
-    """합이 100이 되게 나눈다(큰 나머지부터)."""
-    n = sum(c.values()); raw = {k: 100 * c.get(k, 0) / n for k in WORD}; out = {k: int(v) for k, v in raw.items()}
-    for k in sorted(raw, key=lambda k: out[k] - raw[k])[:100 - sum(out.values())]: out[k] += 1
+    """합이 100이 되게 나눈다. 집에 간 수는 README의 %처럼 반올림하고, 나머지 셋에서 맞춘다(큰 나머지부터)."""
+    n = sum(c.values()); raw = {k: 100 * c.get(k, 0) / n for k in WORD}; out = {k: int(v + .5 * (k == "home")) for k, v in raw.items()}
+    for k in sorted([k for k in WORD if k != "home"], key=lambda k: out[k] - raw[k])[:100 - sum(out.values())]: out[k] += 1
     return out
 
 eul = lambda w: "을" if (ord(w[-1]) - 0xAC00) % 28 else "를"
@@ -120,7 +120,7 @@ def others(s, p, up):
     """다른 여행지의 결말. 이름마다 우리 쪽과 GenRank.com 원문을 함께 단다."""
     L = [x for x in s["places"] if x["total"] >= 5 and x["slug"] != p["slug"] and x["dong"] != p["dong"]]; L = sorted(L, key=lambda x: (x["land"] != p["land"], -x["answers"]))[:20]
     n = lambda x, k: list(x["fate"].values()).count(k)
-    li = [f'<li><a href="{up}p/{urllib.parse.quote(x["slug"])}/">{e(x["name"])}</a><span>{x["total"]}마리 가운데 집에 간 {n(x, "home")}, 기다리는 {n(x, "wait")}, 감은 눈 {n(x, "gone")}</span><a class="gr" href="{e_url(x["slug"])}">GenRank.com 원문</a> <small>AI 답 {x["answers"]}편, {wk(s["week"])} 측정 주까지</small></li>' for x in L]
+    li = [f'<li><a href="{up}p/{urllib.parse.quote(x["slug"])}/">{e(x["name"])}</a><span>{x["total"]}마리 가운데 집에 간 {n(x, "home")}, 입양·방사 {n(x, "new")}, 기다리는 {n(x, "wait")}, 감은 눈 {n(x, "gone")}</span><a class="gr" href="{e_url(x["slug"])}">GenRank.com 원문</a> <small>AI 답 {x["answers"]}편, {wk(s["week"])} 측정 주까지</small></li>' for x in L]
     return f'<section class="list" id="others"><h2>다른 여행지의 밤</h2>{more(li, 5, "더 보기")}</section>'
 
 def index(s):

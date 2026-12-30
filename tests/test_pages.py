@@ -126,8 +126,13 @@ for f in sorted(glob.glob(str(R / "raw/genrank/*.json")), reverse=True):
 print("dist/robots.txt:", " / ".join(l for l in (D / "robots.txt").read_text().splitlines() if l and l[0] != "#"))
 # README의 수가 화면과 같은 날의 것인지. 새벽 갱신은 README를 바꾸지 않으므로 README가 적은 날짜와 같을 때만 견준다
 doc = (R / "README.md").read_text(); f = S["facts"]
+# 읽는 쪽이 앞부분만 볼 수 있으므로 핵심은 모두 앞 5,950자에 둔다. 앞 표의 글은 눌러 본 기록(docs/run.txt) 그대로다
+top, ran = doc[:5950], (R / "docs/run.txt").read_text()
+for word in ("## 답에서 찾은 것", "## 실행", "/api/v2/questions/", "genrank.com/ko-kr/q/", "| 누르거나 넣은 것 |", "docs/shots/galaxy.jpg", "@media (max-width: 699px) and (max-height: 699px)", "| 새벽 API 실패 |", "--gap-4-line", "## 다시 열 이유", "## 쪽마다 제 주소", "[받기 실패](docs/shots/state-broken.png) |"): assert word in top, ("README 앞부분에 없음", word, doc.find(word))
+rows = re.findall(r"(?m)^\| .+? \| (.+) \|$", doc[doc.index("| 누르거나 넣은 것 |"):doc.index("화면에 뜬 글을 `tests/demo.mjs`")])[1:]; assert len(rows) == 7 and all(x in ran for r in rows for x in r.split(" / ")), ("앞 표가 눌러 본 기록과 다름", rows)
 if f"~{build.day(S['until'])})" in doc: assert f"{f['some']}곳은 같은 읍면동" in doc and f"{f['now']}곳에는 지금도" in doc and f"안락사된 개는 {f['dead']}마리" in doc, "README와 화면의 수가 다름"
 
+near = re.findall(r"(\d+)마리 가운데 집에 간 (\d+), 입양·방사 (\d+), 기다리는 (\d+), 감은 눈 (\d+)", P["."]); assert near and all(int(a) == sum(map(int, b)) for a, *b in near), ("다른 여행지 목록의 수가 합과 다름", near[:3])
 # 여백은 이름 붙은 네 값(4, 8, 20, 48px)만 쓴다. 그림을 겹치거나 가운데에 맞추는 값과 고정 단추 자리는 여백이 아니라 따로 적어 둔다
 ART = {"-1px", "-24px", "-28px", "-30px", "-6px", "62px", "130px"}; CSS = re.sub(r"/\*.*?\*/", "", "".join((R / "static" / f).read_text() for f in ("style.css", "phone.css")), flags=re.S)
 V = [v for x in re.findall(r"(?<![\w-])(?:(?:margin|padding)(?:-\w+)*|gap)\s*:\s*([^;}]+)", CSS) for v in re.findall(r"var\(--gap-\d+-[\w-]+\)|(?<![\w.-])-?\d+px", x)]

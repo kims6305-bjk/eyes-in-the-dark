@@ -6,4 +6,5 @@ await p.goto(base); await say("첫 화면 (GenRank.com 답에서 센 수)", ".ai
 await p.click("#hail button"); await p.waitForTimeout(900); await say("한 번 더 부름", ".hint"); await p.waitForTimeout(4500); await say("가만히 기다림", ".hint"); await say("  다가온 개의 쪽지", ".tag");
 await p.click("#go-end"); await p.waitForTimeout(3500); await say("어떻게 됐을까요", "#end p:visible"); await p.click("#strap"); await p.waitForTimeout(400); await say("목줄 채우기", "#odds");
 await p.evaluate(() => { const t = new Date(); t.setDate(t.getDate() + 3); document.querySelector("[name=day]").value = new Date(t - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) }); await p.click("#trip > button"); await say("사흘 뒤 떠나는 날을 담음", "#kept"); await p.reload(); await say("다시 엶 (맨 위)", "#fresh");
+await p.fill("#to", "없는곳"); await p.click("#pick button"); await say("  없는 이름을 적음 (빈 결과)", "#miss");
 await p.fill("#to", "을왕리"); await Promise.all([p.waitForURL(/p\//), p.click("#pick button")]); await say("다른 곳에 을왕리를 적음", ".where p"); await say("  을왕리의 수", ".ais"); await say("  을왕리의 답을 읽은 결과", ".lead"); await say("  을왕리의 글", ".hint"); await b.close();

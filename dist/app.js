@@ -99,13 +99,14 @@ async function start() {
 if ("DeviceOrientationEvent" in window && matchMedia("(pointer:coarse)").matches && D.eyes.length) { tilt.hidden = false; tilt.onclick = start }
 
 // 지난번 뒤로 새로 켜진 눈, 그때 기다리던 눈의 결말
+const u = document.body.dataset.until, old = Math.floor((Date.now() - new Date(`${u.slice(0, 4)}-${u.slice(4, 6)}-${u.slice(6)}T00:00`)) / 864e5);
 const last = store.get("eyes:" + D.slug), ids = Object.keys(D.fate).filter(i => D.fate[i] === "wait");
 function since(last, F) {
   const fresh = Object.keys(F).filter(i => F[i] === "wait" && !last.includes(i)).length, n = k => last.filter(i => F[i] === k).length, left = [[n("home"), "마리가 주인에게 돌아갔고"], [n("new"), "마리가 입양되거나 풀려났고"], [n("gone"), "마리가 눈을 감았고"]].filter(x => x[0]).map(x => x.join("")).join(", ");
   return fresh || left ? `지난번에 본 뒤로 ${left ? left + ", " : ""}${fresh}마리가 새로 들어왔습니다.` : n("wait") ? `지난번에 본 ${n("wait")}마리가 아직 기다립니다.` : "";
 }
 if (last) {
-  const fresh = ids.filter(i => !last.includes(i)), s = since(last, D.fate); $("fresh").textContent = s && !fresh.length ? s + " 기록은 매일 새벽 새로 받습니다." : s;
+  const fresh = ids.filter(i => !last.includes(i)), s = since(last, D.fate); $("fresh").textContent = document.body.dataset.failed || old > 3 ? s.replace("마리가 아직 기다립니다.", SAY.seenUntil(u)) : s && !fresh.length ? s + " 기록은 매일 새벽 새로 받습니다." : s;
   D.eyes.forEach((v, k) => { if (fresh.includes(v.id) && eyes[k]) eyes[k].classList.add("new", "kept", "on") });
 }
 store.set("eyes:" + D.slug, ids);
@@ -227,7 +228,6 @@ $("pick").onsubmit = ev => {
   const hit = D.names[q] || D.names[Object.keys(D.names).find(n => flat(n).includes(flat(q)))];
   if (hit) location.href = url(hit); else $("miss").textContent = SAY.noPlace(q);
 };
-const u = document.body.dataset.until, old = Math.floor((Date.now() - new Date(`${u.slice(0, 4)}-${u.slice(4, 6)}-${u.slice(6)}T00:00`)) / 864e5);
 if (document.body.dataset.failed) tellTop(SAY.failed(document.body.dataset.failed, u)); else if (old > 3) tellTop(SAY.old(old)); else if (document.body.dataset.failedAi) tellTop(SAY.failedAi(document.body.dataset.failedAi));
 // 엄지 막대가 결말의 제목, 탭, 결론 문장, 무리 이름을 반만 가리지 않는다. 첫 화면에서 막대에 걸리는 것이 있으면 그 높이만큼만 결말 구역을 내려 막대 뒤에서 시작하게 한다
 function clearBar() {
