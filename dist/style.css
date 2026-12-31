@@ -111,6 +111,7 @@ button:active, .btn:active, .call:active { transform: translateY(2px); }
 .near .eye[data-k=dog]:nth-of-type(3n) .pair { transition-delay: .5s; }
 .near .eye[data-k=dog]:nth-of-type(3n+1) .pair { transition-delay: 1s; }
 .tag { display: none; position: absolute; z-index: 2; left: 50%; top: 96%; padding: var(--gap-4-line) var(--gap-8-attached); transform: translateX(-50%); font: 600 var(--text-14-note)/1.4 var(--text); white-space: nowrap; color: var(--dark); background: var(--ink); }
+.tag b { display: inline-block; position: relative; margin-left: var(--gap-4-line); padding: var(--gap-4-line) var(--gap-8-attached); color: var(--dark); background: var(--eye); }   /* 누르는 곳임을 다른 단추와 같은 노란 면으로 알린다 */
 .tag.r { left: auto; right: -12px; transform: none; }
 .tag.l { left: -12px; transform: none; }
 .near .tag { display: block; }   /* 목에 단 이름표처럼 턱 아래에 건다. 머리 위에 두면 뒷줄의 눈을 가린다 */
@@ -227,9 +228,10 @@ details ul { list-style: none; margin: 0; padding: 0; }
 /* 담은 뒤에 할 일은 달력에 넣기 하나다: 노란 단추가 그리로 옮겨 가고 빛이 테두리를 돈다 */
 #cal { position: relative; width: 100%; background: var(--eye); }
 #trip:has(#kept-acts:not([hidden]) #cal:not([hidden])) #keep { color: var(--ink); background: var(--shade); }
-#cal svg { display: none; position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #8a4b00; stroke-width: 10; pointer-events: none; }
-#cal.nudge svg { display: block; }
-#cal rect + rect { stroke: #fff; stroke-dasharray: 22 78; animation: nudge 1.6s linear 3; }
+:where(#cal, .tag b) svg { display: none; position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #8a4b00; stroke-width: 10; pointer-events: none; }
+#cal.nudge svg, .near .tag b svg { display: block; }
+.tag b svg { stroke-width: 8; } .tag b rect + rect { stroke-width: 4; }   /* 쪽지도 밝은 색이라, 빛 안쪽에 갈색 선을 남긴다 */
+:where(#cal, .tag b) rect + rect { stroke: #fff; stroke-dasharray: 22 78; animation: nudge 1.6s linear 3; }
 @keyframes nudge { to { stroke-dashoffset: -100; } }
 #kept { font-weight: 600; }
 #drop { color: inherit; background: none; font: var(--text-16-body) var(--text); text-decoration: underline; }
@@ -309,5 +311,5 @@ footer { padding-top: var(--gap-20-same-story); padding-bottom: var(--gap-48-nex
   .fold:has(#hail) .field { width: min(100cqw, calc(100cqh * 390 / var(--h))); container-type: inline-size; }
   .fold:has(#hail) .eye { --fit: tan(atan2(100cqw, 390px)); }
 }
-@media (prefers-reduced-motion: reduce) { #cal svg { display: none !important; } * { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { :is(#cal, .tag b) svg { display: none !important; } * { transition: none !important; animation: none !important; } }
 .handoff{margin:var(--gap-20-same-story) 0 0}.handoff img{display:block;width:100%;height:auto}.handoff figcaption{margin-top:var(--gap-8-attached)}

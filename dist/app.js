@@ -55,7 +55,7 @@ const hush = ms => { clearTimeout(quiet); if (dogs.length) quiet = setTimeout(co
 function flee() { if (!dogs.length) { hint.textContent = "고양이는 더 불러도 그 자리에 있습니다. 눈을 누르면 발견된 자리가 나옵니다"; return } night.classList.remove("near"); night.classList.add("flee"); hint.textContent = "개들이 물러났습니다. 이번에는 부르지 말고 가만히 기다려 보세요"; hush(3500); reveal() }
 function come() {
   night.classList.remove("flee"); night.classList.add("near"); const b = dogs[0], v = D.eyes[eyes.indexOf(b)];
-  if (!b.querySelector(".tag")) b.append(Object.assign(document.createElement("span"), { className: "tag" + (parseFloat(b.style.left) > 60 ? " r" : parseFloat(b.style.left) < 30 ? " l" : ""), textContent: `이 개는 ${ko(v.day)}에 발견됐습니다` }));
+  if (!b.querySelector(".tag")) b.append(Object.assign(document.createElement("span"), { className: "tag" + (parseFloat(b.style.left) > 60 ? " r" : parseFloat(b.style.left) < 30 ? " l" : ""), textContent: `${ko(v.day)} 발견 ` })), b.querySelector(".tag").append(Object.assign(document.createElement("b"), { textContent: "자세히 보기", onanimationend: ev => ev.target.closest("svg").remove() })), b.querySelector(".tag b").append($("cal").querySelector("svg").cloneNode(true));   // 달력 단추와 같은 도는 빛 세 바퀴
   hint.replaceChildren("가만히 있으니 다가옵니다. ", Object.assign(document.createElement("b"), { textContent: "겁먹은 개는 불러도 달아날 수 있으니" }), " 보이면 부르지 말고 앉으세요"); reveal();
 }
 async function hear() {
