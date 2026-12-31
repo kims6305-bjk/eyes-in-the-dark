@@ -138,6 +138,7 @@ main > p.lead { font: var(--text-16-body)/1.6 var(--text); }
 /* 밤에 읽는 글 */
 .under:not(:has(#tilt:not([hidden]), #note:not(:empty))) { display: none; }                  /* 비어 있으면 자리도 없다 */
 .under { display: flex; flex-wrap: wrap; gap: var(--gap-8-attached) var(--gap-20-same-story); padding-top: var(--gap-20-same-story); }
+body:has(.rang) #tilt { display: none; }   /* 부르면 모두 켜지므로 비출 일이 없다 */
 #note:empty, #fresh:empty, #miss:empty, #sent:empty, #kept:empty { display: none; }
 #fresh { margin: 0 0 var(--gap-8-attached); padding: var(--gap-8-attached) var(--gap-20-same-story); font-weight: 600; color: var(--dark); background: var(--ink); }
 #fresh b { font-size: var(--text-20-button); }
@@ -156,7 +157,7 @@ summary::after { content: "›"; margin-left: var(--gap-8-attached); }          
 .asked288 summary, .more summary { text-wrap: balance; font: 600 var(--text-14-note)/1.5 var(--text); color: var(--ink); }
 details ul { list-style: none; margin: 0; padding: 0; }
 .asked288 a, .asked a { display: inline-block; padding: var(--touch-12) 0; }
-#card { margin: var(--gap-20-same-story) 0; padding: var(--gap-20-same-story); color: var(--dark); background: var(--ink); }
+#card { scroll-margin-bottom: calc(60px + var(--gap-8-attached) + env(safe-area-inset-bottom)); margin: var(--gap-20-same-story) 0; padding: var(--gap-20-same-story); color: var(--dark); background: var(--ink); }
 #card .pair { float: right; width: 96px; margin: 0 0 var(--gap-8-attached) var(--gap-20-same-story); }
 #card h2 { font-size: var(--text-20-button); margin-bottom: var(--gap-8-attached); }
 #card p { margin: 0 0 var(--gap-20-same-story); }
@@ -308,5 +309,5 @@ footer { padding-top: var(--gap-20-same-story); padding-bottom: var(--gap-48-nex
   .fold:has(#hail) .field { width: min(100cqw, calc(100cqh * 390 / var(--h))); container-type: inline-size; }
   .fold:has(#hail) .eye { --fit: tan(atan2(100cqw, 390px)); }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { #cal svg { display: none !important; } * { transition: none !important; animation: none !important; } }
 .handoff{margin:var(--gap-20-same-story) 0 0}.handoff img{display:block;width:100%;height:auto}.handoff figcaption{margin-top:var(--gap-8-attached)}

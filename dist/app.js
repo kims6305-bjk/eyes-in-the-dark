@@ -124,14 +124,15 @@ if (hail && typeof store.get("me") === "string") hail.elements.me.value = store.
 const days = d => Math.round((Date.parse(d) - Date.parse(new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10))) / 864e5);
 const goodTrip = t => t && Object.values(D.names).includes(t.slug) && /^\d{4}-\d\d-\d\d$/.test(t.day) && !isNaN(Date.parse(t.day)) ? t : null;
 let trip = goodTrip(store.get("trip"));
+const jump = (to, say) => Object.assign(document.createElement("a"), { href: to, textContent: say }), who17 = () => ids.length && $("fresh").append(" ", jump("#found", "보기"));
 async function remind() {
   if (!trip || D.up && trip.slug !== D.slug) return;
   const n = days(trip.day), who = hail?.elements.me.value || store.get("me"), bold = document.createElement("b"), before = trip.slug === D.slug ? last : store.get("eyes:" + trip.slug); let d = D;
-  if (n < 0) { store.set("trip", null); trip = null; $("fresh").prepend("담아 둔 여행은 잘 다녀왔나요? 다음 여행도 담아 두세요. "); return }
+  if (n < 0) { store.set("trip", null); trip = null; $("fresh").prepend("담아 둔 여행은 잘 다녀왔나요? 다음 여행도 담아 두세요. "); kept(); $("kept").textContent = ""; return }
   if (trip.slug !== D.slug) try { d = JSON.parse(new DOMParser().parseFromString(await (await fetch(url(trip.slug))).text(), "text/html").getElementById("d").textContent) } catch { d = null }
   bold.textContent = `${typeof who === "string" && who ? who.slice(0, 8) + "의 " : ""}${Object.keys(D.names).find(k => D.names[k] === trip.slug)} 여행${n > 1 ? `까지 ${n}일` : n ? "이 내일입니다" : ", 오늘 떠납니다"}`;
-  const news = [n < 2 && "목줄과 이름표부터 확인하세요.", d && before && since(before, d.fate), d && trip.answers && trip.answers !== d.answers && `AI가 추천한 답은 ${trip.answers}편에서 ${d.answers}편이 됐습니다.`].filter(Boolean).join(" ");
-  $("fresh").replaceChildren(bold, news && document.createElement("br"), news); if (trip.slug !== D.slug) $("fresh").append(" ", Object.assign(document.createElement("a"), { href: url(trip.slug), textContent: "그 밤 열기" }));
+  const check = n < 2 && "목줄과 이름표부터 확인하세요.", news = [d && before && since(before, d.fate), d && trip.answers && trip.answers !== d.answers && `AI가 추천한 답은 ${trip.answers}편에서 ${d.answers}편이 됐습니다.`].filter(Boolean).join(" ");
+  $("fresh").replaceChildren(bold, check || news ? document.createElement("br") : "", ...(check ? [trip.slug === D.slug ? jump("#nametag", check) : check, " "] : []), news); if (trip.slug !== D.slug) $("fresh").append(" ", Object.assign(document.createElement("a"), { href: url(trip.slug), textContent: "그 밤 열기" })); else if (n > 1) who17();
 }
 const eve = () => { const t = new Date(trip.day + "T19:00"); t.setDate(t.getDate() - 1); return t };
 function kept() {
@@ -140,8 +141,8 @@ function kept() {
 }
 $("trip").elements.day.min = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 $("trip").onsubmit = ev => {
-  ev.preventDefault(); trip = goodTrip({ slug: D.slug, day: ev.target.elements.day.value, answers: D.answers }); if (!trip) return;
-  const saved = store.set("trip", trip); kept(); if (!saved) $("kept").textContent = SAY.noKeep; nextStep();
+  ev.preventDefault(); const was = trip?.slug === D.slug && trip.day; trip = goodTrip({ slug: D.slug, day: ev.target.elements.day.value, answers: D.answers }); if (!trip) return;
+  const saved = store.set("trip", trip); kept(); if (was && was !== trip.day) $("kept").textContent += " 달력에 넣었다면 다시 넣어 주세요."; remind(); if (!saved) $("kept").textContent = SAY.noKeep; nextStep(); $("cal").classList.remove("nudge"); nudge.disconnect(); nudge.observe($("kept-acts"));   // 새 날짜는 아직 달력에 없다
 };
 $("drop").onclick = () => { trip = null; store.set("trip", null); kept(); nextStep(); $("kept").textContent = "지웠습니다."; if (last) $("fresh").textContent = since(last, D.fate); else $("fresh").replaceChildren() };
 // 달력 일정 하나. 휴대폰 달력이 그 시각에 알린다: 가기 전날 저녁 7시, 놓친 다음 날 아침 9시
@@ -151,7 +152,7 @@ function ics(a, id, title, desc) {
 }
 const alarm = (say, ...v) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics(...v)], { type: "text/calendar" })); a.download = "trip.ics"; a.click(); $(say).textContent = "받은 파일을 열면 휴대폰 달력에 들어갑니다." }, center = D.center ? `${D.center.name} ${D.center.tel}` : "국가동물보호정보시스템 www.animal.go.kr";
 $("cal").onclick = () => alarm("kept", eve(), trip.day, `내일 ${D.name}: 목줄과 이름표 확인`, `이름표의 전화번호가 맞는지 보세요.\n놓쳤을 때: ${center}`);
-kept(); remind();
+kept(); if (last && $("fresh").textContent) who17(); remind();
 // 달력 단추가 눈에 들어오면 빛이 테두리를 세 바퀴 돈다(5초 안). 한 번 누르면 그만둔다
 const nudge = new IntersectionObserver(v => $("cal").classList.toggle("nudge", v[0].isIntersecting), { threshold: .5 }); nudge.observe($("kept-acts"));
 $("cal").onanimationend = () => $("cal").classList.remove("nudge"); $("cal").addEventListener("click", () => { nudge.disconnect(); $("cal").classList.remove("nudge") });
@@ -240,8 +241,8 @@ $("lost").onclick = () => { post.hidden = false; f.when.value ||= new Date(Date.
 // 아래 단추는 글을 가리지 않는다: 내려 읽는 동안과 찾는 글을 쓰는 동안 비켜 서고, 위로 조금만 올리면 돌아온다
 const thumb = $("thumb"); let was = scrollY, writing = false, hold = 0;
 const place = down => { nextStep(); thumb.classList.toggle("away", writing || down && scrollY > 80 && !calling()) };
-// 이름을 부른 장면이 보이는 동안에는 다음 단추가 늘 있다. 자판이 화면을 밀어 올려도 숨지 않는다
-const calling = () => called && hail && hail.getBoundingClientRect().bottom > 0;
+// 이름을 부른 장면이 앞에 있는 동안에는 다음 단추가 늘 있다. 자판이 화면을 밀어 올려도 숨지 않는다
+const calling = () => called && hail && hail.getBoundingClientRect().bottom > innerHeight / 3;
 addEventListener("scroll", () => { const d = scrollY - was; if (performance.now() < hold) { was = scrollY; return } if (Math.abs(d) > 6) { place(d > 0); was = scrollY } }, { passive: true });
 new IntersectionObserver(v => { writing = v[0].isIntersecting; place(true) }, { rootMargin: "0px 0px -45% 0px" }).observe(post);
 post.addEventListener("input", write); post.addEventListener("submit", ev => ev.preventDefault());

@@ -24,6 +24,7 @@
    소식이 뜨거나 글이 길어져도 줄어드는 것은 그림판뿐이라 이름 칸은 늘 막대 위에 있다. 그림의 크기(--fit)는 그림판의 폭을 따른다 */
 @media (max-width: 699px) and (min-height: 700px) {
   .fold:has(#hail) { height: calc(100svh - 44px - 60px - env(safe-area-inset-bottom) - var(--gap-20-same-story)) }
+  #stale ~ .fold:has(#hail) { min-height: 0; height: calc(100svh - 44px - 60px - env(safe-area-inset-bottom) - var(--gap-20-same-story) - 100px) }   /* 띠 세 줄까지 */
   .fold:has(#hail) .night { min-height: 0; grid-template-rows: auto auto minmax(0, 1fr) auto }
   .fold:has(#hail) .ground { align-self: stretch; align-items: center; container-type: size }
   .fold:has(#hail) .field { width: min(100cqw, calc(100cqh * 390 / var(--h))); container-type: inline-size }
