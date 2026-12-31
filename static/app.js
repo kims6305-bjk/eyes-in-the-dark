@@ -44,6 +44,7 @@ function call(name) {
 // 낮은 휴대폰은 부르기 전에 앞줄 얼굴만 보인다. 부르면 무리가 다 펴지니, 이름 칸까지 단추 위로 올리되 바뀐 결론(집에 간 건 N마리)은 화면에 남긴다. 그래도 모자라면 이름 칸이 먼저다. 낮은 컴퓨터 화면은 동물이 이름 칸 아래에 있어 둘 가운데 더 낮은 쪽을 본다
 let rest = null;   // 우리가 멈춰 둔 자리. 그 뒤에 사람이 화면을 움직였으면 저절로 다시 움직이지 않는다
 function reveal() {
+  if (calling()) place(false);
   if (rest !== null && Math.abs(scrollY - rest) > 4) return;
   const need = Math.max(hail.getBoundingClientRect().bottom, ground.getBoundingClientRect().bottom, document.querySelector(".near .tag")?.getBoundingClientRect().bottom ?? 0) - $("thumb").getBoundingClientRect().top, T = [".fold > h1", ".where", ".where .lead"].map(q => document.querySelector(q).getBoundingClientRect().top - (q === ".where" ? 0 : 4)), d = need > 0 ? T.find(t => t >= need) ?? need : 0; rest = scrollY + Math.max(0, d);  // 글줄 가운데서 멈추지 않는다
   if (d > 0) { hold = performance.now() + 900; scrollBy({ top: d, behavior: still ? "auto" : "smooth" }) }
@@ -151,6 +152,9 @@ function ics(a, id, title, desc) {
 const alarm = (say, ...v) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics(...v)], { type: "text/calendar" })); a.download = "trip.ics"; a.click(); $(say).textContent = "받은 파일을 열면 휴대폰 달력에 들어갑니다." }, center = D.center ? `${D.center.name} ${D.center.tel}` : "국가동물보호정보시스템 www.animal.go.kr";
 $("cal").onclick = () => alarm("kept", eve(), trip.day, `내일 ${D.name}: 목줄과 이름표 확인`, `이름표의 전화번호가 맞는지 보세요.\n놓쳤을 때: ${center}`);
 kept(); remind();
+// 달력 단추가 눈에 들어오면 빛이 테두리를 세 바퀴 돈다(5초 안). 한 번 누르면 그만둔다
+const nudge = new IntersectionObserver(v => $("cal").classList.toggle("nudge", v[0].isIntersecting), { threshold: .5 }); nudge.observe($("kept-acts"));
+$("cal").onanimationend = () => $("cal").classList.remove("nudge"); $("cal").addEventListener("click", () => { nudge.disconnect(); $("cal").classList.remove("nudge") });
 
 // 눈들의 결말
 const herd = $("herd"), sets = JSON.parse(herd.dataset.sets), KEYS = ["home", "new", "wait", "gone"], still = matchMedia("(prefers-reduced-motion:reduce)").matches;
@@ -235,7 +239,9 @@ function write() {
 $("lost").onclick = () => { post.hidden = false; f.when.value ||= new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16); write(); post.scrollIntoView({ block: "start" }) };
 // 아래 단추는 글을 가리지 않는다: 내려 읽는 동안과 찾는 글을 쓰는 동안 비켜 서고, 위로 조금만 올리면 돌아온다
 const thumb = $("thumb"); let was = scrollY, writing = false, hold = 0;
-const place = down => { nextStep(); thumb.classList.toggle("away", writing || down && scrollY > 80) };
+const place = down => { nextStep(); thumb.classList.toggle("away", writing || down && scrollY > 80 && !calling()) };
+// 이름을 부른 장면이 보이는 동안에는 다음 단추가 늘 있다. 자판이 화면을 밀어 올려도 숨지 않는다
+const calling = () => called && hail && hail.getBoundingClientRect().bottom > 0;
 addEventListener("scroll", () => { const d = scrollY - was; if (performance.now() < hold) { was = scrollY; return } if (Math.abs(d) > 6) { place(d > 0); was = scrollY } }, { passive: true });
 new IntersectionObserver(v => { writing = v[0].isIntersecting; place(true) }, { rootMargin: "0px 0px -45% 0px" }).observe(post);
 post.addEventListener("input", write); post.addEventListener("submit", ev => ev.preventDefault());

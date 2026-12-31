@@ -98,9 +98,9 @@ def groups(counts, place):
     return ''.join(rows)
 
 def todo(p):
-    """결과를 읽은 자리에서 바로 이어 할 일 셋"""
+    """결과를 읽은 자리에서 바로 이어 할 일 넷"""
     c = p["center"]; first = f'<a class="btn" href="tel:{e(c["tel"])}">센터에 전화</a>' if c else '<a class="btn" href="https://www.animal.go.kr/">분실 신고</a>'
-    return f'<div class="todo"><h3>이어서 바로 할 일</h3><nav aria-label="이어서 바로 할 일">{first}<a class="btn" href="#post">찾는 글</a><a class="btn" href="#trip">여행 알림</a></nav></div>'
+    return f'<div class="todo"><h3>이어서 바로 할 일</h3><nav aria-label="이어서 바로 할 일">{first}<a class="btn" href="#post">찾는 글</a><a class="btn" href="#nametag">QR 이름표</a><a class="btn" href="#trip">여행 알림</a></nav></div>'
 
 def way(p):
     """센터까지 가는 길과 가까운 동물병원. 자료를 옮겨 담지 않고 카카오맵 검색을 연다"""
@@ -136,7 +136,7 @@ def fate(s, p, town, mid):
 <p id="odds" role="status">목줄이 적히지 않은 구조된 개 100마리 가운데 <strong>{sets[-1][1]["home"]}마리</strong>가 집에 돌아갔습니다</p><div class="hund" id="hund" data-tag="{sets[-2][1]["home"]}" data-bare="{sets[-1][1]["home"]}" aria-hidden="true">{"".join(f'<i{" class=on" if i < sets[-1][1]["home"] else ""}></i>' for i in range(100))}</div>
 <p class="src">집 하나가 한 마리입니다. 목줄 덕분에 돌아갔다고 단정할 수는 없습니다. 전국 구조 공고 {span}에서 센 수입니다.</p></div>
 {nametag()}
-<form id="trip"><h2>우리 여행을 담아 두세요</h2><p>다시 열면 남은 날과 이 동네의 새 소식을 먼저 알려 줍니다.</p><label>떠나는 날 ({e(p["name"])})<input type="date" name="day" required></label><button id="keep">우리 여행 담아 두기</button><p id="kept" role="status"></p><div class="acts" id="kept-acts" hidden><button type="button" id="cal">전날 저녁 7시 알림을 달력에 넣기</button><button type="button" id="drop">담은 여행 지우기</button></div></form>
+<form id="trip"><h2>우리 여행을 담아 두세요</h2><p>다시 열면 남은 날과 이 동네의 새 소식을 먼저 알려 줍니다.</p><label>떠나는 날 ({e(p["name"])})<input type="date" name="day" required></label><button id="keep">우리 여행 담아 두기</button><p id="kept" role="status"></p><div class="acts" id="kept-acts" hidden><button type="button" id="cal">전날 저녁 7시 알림을 달력에 넣기<svg aria-hidden="true"><rect width="100%" height="100%"/><rect width="100%" height="100%" pathLength="100"/></svg></button><button type="button" id="drop">담은 여행 지우기</button></div></form>
 <form id="sheet"><label>같이 떠나는 우리 아이 이름<input name="pet" maxlength="8" placeholder="예: 보리" autocomplete="off"></label><button>이 밤을 그림으로 보내기</button><p id="sent" role="status"></p></form></section>'''
 
 def asked(s, up):
