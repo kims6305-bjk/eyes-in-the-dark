@@ -33,27 +33,29 @@ function pair(kind, tag) { const c = tag && use("collar"); if (c) c.style.setPro
 const hail = $("hail"), hint = document.querySelector(".hint"), wait = Object.values(D.fate).filter(f => f === "wait").length; let called = !hail;
 const cry = n => { const c = n.charCodeAt(n.length - 1) - 0xac00; return n + (c < 0 || c > 11171 ? "" : c % 28 ? "아" : "야") + "!" };
 function call(name) {
-  called = true; night.classList.add("rang"); $("go-end").textContent = "어떻게 됐을까요"; if (name) { $("sheet").elements.pet.value = name; hail.elements.me.value = name; store.set("me", name) }
+  called = true; night.classList.add("rang"); $("go-end").textContent = "어떻게 됐을까요"; if (name) { $("sheet").elements.pet.value = $("nametag").elements.pet.value = name; $("nametag").oninput(); hail.elements.me.value = name; store.set("me", name) }
   const all = Object.values(D.fate), home = all.filter(f => f === "home").length, big = s => Object.assign(document.createElement("b"), { textContent: s });
   const lead = document.querySelector(".where .lead");  // 띠의 결론 한 문장이 바뀐다: GenRank.com 답에 없던 것을 구조 기록이 이어 말한다
   lead.replaceChildren(...(D.lost ? ["구조된 "] : ["AI 답 ", big(`${D.answers}편`), "에 없던 이야기", document.createElement("br")]), big(`${all.length}마리`), " 중 집에 간 건 ", Object.assign(big(`${home}마리`), { className: "back" }));
-  lead.setAttribute("role", "status"); hint.replaceChildren(...(name ? [Object.assign(big(`“${cry(name)}”`), { className: "cry" }), " 부르는 소리에 "] : ["부르는 소리에 "]), D.town + " ", big(`${eyes.length}마리`), "가 돌아봤습니다", ...(dogs.length ? [". ", Object.assign(document.createElement("span"), { className: "again", textContent: "한\u00a0번\u00a0더 불러 보세요" })] : [])); hint.setAttribute("role", "status");
+  lead.setAttribute("role", "status"); hint.replaceChildren(...(name ? [Object.assign(big(`“${cry(name)}”`), { className: "cry" }), " 부르는 소리에 "] : ["부르는 소리에 "]), D.town + " ", ...(wait > eyes.length ? [`${wait}마리 가운데 `] : []), big(`${eyes.length}마리`), "가 돌아봤습니다", ...(dogs.length ? [". ", Object.assign(document.createElement("span"), { className: "again", textContent: "한\u00a0번\u00a0더 불러 보세요" })] : [])); hint.setAttribute("role", "status");
   eyes.forEach((b, i) => setTimeout(() => b.classList.add("kept", "on", "turn"), matchMedia("(prefers-reduced-motion:reduce)").matches ? 0 : 120 + i * 70));
-  lastName = name; hush(9000); setTimeout(reveal, 350);
+  lastName = name; hush(9000); rest = null; setTimeout(reveal, 350);
 }
-// 낮은 휴대폰은 부르기 전에 앞줄 얼굴만 보인다. 부르면 무리가 다 펴지니, 이름 칸까지 단추 위로 올리되 바뀐 결론(집에 간 건 N마리)은 화면에 남긴다
+// 낮은 휴대폰은 부르기 전에 앞줄 얼굴만 보인다. 부르면 무리가 다 펴지니, 이름 칸까지 단추 위로 올리되 바뀐 결론(집에 간 건 N마리)은 화면에 남긴다. 그래도 모자라면 이름 칸이 먼저다. 낮은 컴퓨터 화면은 동물이 이름 칸 아래에 있어 둘 가운데 더 낮은 쪽을 본다
+let rest = null;   // 우리가 멈춰 둔 자리. 그 뒤에 사람이 화면을 움직였으면 저절로 다시 움직이지 않는다
 function reveal() {
-  const need = document.querySelector(".say").getBoundingClientRect().bottom - $("thumb").getBoundingClientRect().top, T = [".fold > h1", ".where", ".where .lead"].map(q => document.querySelector(q).getBoundingClientRect().top - (q === ".where" ? 0 : 4)), d = need > 0 ? T.find(t => t >= need) ?? T.at(-1) : 0;  // 글줄 가운데서 멈추지 않는다
+  if (rest !== null && Math.abs(scrollY - rest) > 4) return;
+  const need = Math.max(hail.getBoundingClientRect().bottom, ground.getBoundingClientRect().bottom, document.querySelector(".near .tag")?.getBoundingClientRect().bottom ?? 0) - $("thumb").getBoundingClientRect().top, T = [".fold > h1", ".where", ".where .lead"].map(q => document.querySelector(q).getBoundingClientRect().top - (q === ".where" ? 0 : 4)), d = need > 0 ? T.find(t => t >= need) ?? need : 0; rest = scrollY + Math.max(0, d);  // 글줄 가운데서 멈추지 않는다
   if (d > 0) { hold = performance.now() + 900; scrollBy({ top: d, behavior: still ? "auto" : "smooth" }) }
 }
 // 겁먹은 개는 불러도 달아날 수 있다는 수색 전문가의 조언을 옮긴 장면. 또 부르면 개들이 물러나고, 가만히 있으면 다가온다. 고양이는 움직이지 않는다
 const dogs = eyes.filter((b, i) => D.eyes[i].kind === "개"); let quiet = 0, lastName = "";
 const hush = ms => { clearTimeout(quiet); if (dogs.length) quiet = setTimeout(come, ms) };
-function flee() { if (!dogs.length) return; night.classList.remove("near"); night.classList.add("flee"); hint.textContent = "개들이 물러났습니다. 이번에는 부르지 말고 가만히 기다려 보세요"; hush(3500) }
+function flee() { if (!dogs.length) { hint.textContent = "고양이는 더 불러도 그 자리에 있습니다. 눈을 누르면 발견된 자리가 나옵니다"; return } night.classList.remove("near"); night.classList.add("flee"); hint.textContent = "개들이 물러났습니다. 이번에는 부르지 말고 가만히 기다려 보세요"; hush(3500); reveal() }
 function come() {
   night.classList.remove("flee"); night.classList.add("near"); const b = dogs[0], v = D.eyes[eyes.indexOf(b)];
   if (!b.querySelector(".tag")) b.append(Object.assign(document.createElement("span"), { className: "tag" + (parseFloat(b.style.left) > 60 ? " r" : parseFloat(b.style.left) < 30 ? " l" : ""), textContent: `이 개는 ${ko(v.day)}에 발견됐습니다` }));
-  hint.replaceChildren("가만히 있으니 다가옵니다. ", Object.assign(document.createElement("b"), { textContent: "겁먹은 개는 불러도 달아날 수 있으니" }), " 보이면 부르지 말고 앉으세요");
+  hint.replaceChildren("가만히 있으니 다가옵니다. ", Object.assign(document.createElement("b"), { textContent: "겁먹은 개는 불러도 달아날 수 있으니" }), " 보이면 부르지 말고 앉으세요"); reveal();
 }
 async function hear() {
   const b = $("go-end"); let mic;
@@ -75,17 +77,19 @@ async function hear() {
     end();
   } else { end(); b.textContent = "소리 내어 부르기"; hint.textContent = SAY.quiet }
 }
-if (hail) hail.onsubmit = ev => { ev.preventDefault(); const n = hail.elements.me.value.trim(); if (!n) return hail.elements.me.focus(); hail.elements.me.blur(); if (called && n === lastName) flee(); else { night.classList.remove("flee", "near"); call(n) } };
+if (hail) hail.onsubmit = ev => { ev.preventDefault(); const n = hail.elements.me.value.trim(); if (!n) return hail.elements.me.focus(); hail.elements.me.blur(); if (called && n === lastName) { rest = null; flee() } else { night.classList.remove("flee", "near"); call(n) } };
 
 function open(i) {
   const v = D.eyes[i], c = $("card"); c.replaceChildren(); eyes[i].classList.add("kept", "on");
   const h = document.createElement("h2"), p = document.createElement("p"), a = document.createElement("a");
   h.textContent = v.at; p.textContent = [ko(v.day) + "에 발견", v.breed, v.color, v.sex, v.mark].filter(Boolean).join(", ");
-  a.className = "call"; a.href = "tel:" + v.tel; const s = document.createElement("small"); s.textContent = "지금\u00a0데리고\u00a0있는 " + v.care; a.append(s, v.tel);
+  a.className = "call"; a.href = "tel:" + v.tel; const s = document.createElement("small"); s.textContent = (document.body.dataset.failed || old > 3 ? `${ko(u)}에 데리고 있던 ` : "지금\u00a0데리고\u00a0있는 ") + v.care; a.append(s, v.tel);
   const m = document.createElement("a"); m.className = "btn"; m.target = "_blank"; m.rel = "noopener"; m.textContent = "발견된 자리 지도로 보기"; m.href = "https://map.kakao.com/link/search/" + encodeURIComponent(v.at);
   c.append(fur(pair(v.kind, v.tag && strap(v.mark)), v.color), h, p, m, a); c.hidden = false; c.scrollIntoView({ block: "nearest" });
 }
-eyes.forEach((b, i) => { b.addEventListener("click", () => open(i)); b.addEventListener("focus", () => shine(parseFloat(b.style.left) * 3.9, parseFloat(b.style.top) * H / 100)) });
+// 무리를 줄이면 누르는 자리(56x48)끼리 겹친다. 손가락에서 얼굴이 가장 가까운 동물을 연다. 자판으로 누르면 그 동물이다
+const nearest = (px, py) => { const F = eyes.map(b => { const r = b.querySelector('[href$="-shape"]').getBoundingClientRect(); return Math.hypot(r.x + r.width / 2 - px, r.y + r.height / 2 - py) }); return F.indexOf(Math.min(...F)) };
+eyes.forEach((b, i) => { b.addEventListener("click", ev => open(ev.detail && !ev.target.closest(".tag") ? nearest(ev.clientX, ev.clientY) : i)); b.addEventListener("focus", () => shine(parseFloat(b.style.left) * 3.9, parseFloat(b.style.top) * H / 100)) });
 
 // 기울기: 처음 든 각도를 가운데로 삼는다
 const tilt = $("tilt"); let zero = null, seen = false;
@@ -103,13 +107,15 @@ const u = document.body.dataset.until, old = Math.floor((Date.now() - new Date(`
 const last = store.get("eyes:" + D.slug), ids = Object.keys(D.fate).filter(i => D.fate[i] === "wait");
 function since(last, F) {
   const fresh = Object.keys(F).filter(i => F[i] === "wait" && !last.includes(i)).length, n = k => last.filter(i => F[i] === k).length, left = [[n("home"), "마리가 주인에게 돌아갔고"], [n("new"), "마리가 입양되거나 풀려났고"], [n("gone"), "마리가 눈을 감았고"]].filter(x => x[0]).map(x => x.join("")).join(", ");
-  return fresh || left ? `지난번에 본 뒤로 ${left ? left + ", " : ""}${fresh}마리가 새로 들어왔습니다.` : n("wait") ? `지난번에 본 ${n("wait")}마리가 아직 기다립니다.` : "";
+  return fresh || left ? `지난번에 본 뒤로 ${left ? left + ", " : ""}${fresh}마리가 새로 들어왔습니다.` : n("wait") ? `지난번에 본 ${n("wait")}${document.body.dataset.failed || old > 3 ? SAY.seenUntil(u) : "마리가 아직 기다립니다."}` : "";
 }
 if (last) {
-  const fresh = ids.filter(i => !last.includes(i)), s = since(last, D.fate); $("fresh").textContent = document.body.dataset.failed || old > 3 ? s.replace("마리가 아직 기다립니다.", SAY.seenUntil(u)) : s && !fresh.length ? s + " 기록은 매일 새벽 새로 받습니다." : s;
+  const fresh = ids.filter(i => !last.includes(i)), s = since(last, D.fate); $("fresh").textContent = s && !fresh.length && !document.body.dataset.failed && old <= 3 ? s + " 기록은 매일 새벽 새로 받습니다." : s;
   D.eyes.forEach((v, k) => { if (fresh.includes(v.id) && eyes[k]) eyes[k].classList.add("new", "kept", "on") });
 }
 store.set("eyes:" + D.slug, ids);
+// 지난 기록을 보여 주는 날에는 첫 화면과 결말 아래의 말도 언제까지의 기록인지 밝힌다
+if (document.body.dataset.failed || old > 3) for (const e of [document.querySelector(".hint"), document.querySelector(".count"), $("end"), ...document.querySelectorAll(".fate .src, .facts p")]) for (let w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), t; (t = w.nextNode());) t.data = t.data.replace("의 지금 상태", `의 ${ko(u)} 상태`).replace("에는 지금도 보호 중인", `에는 ${ko(u)} 기록에서 보호 중인`).replace(/가( 모두)? 기다립니다/, `가$1 ${ko(u)} 기록까지 기다렸습니다`).replace("주인을 기다립니다", `${ko(u)} 기록까지 주인을 기다렸습니다`).replace("아직 주인을 기다리는", `${ko(u)} 기록까지 주인을 기다리던`).replace(/^(.*)지금 /, `$1${ko(u)} 기록으로는 `);
 if (hail && typeof store.get("me") === "string") hail.elements.me.value = store.get("me").slice(0, 8);  // 지난번에 부른 이름. 이 휴대폰에만 있다
 
 // 우리 여행: 담아 둔 여행지와 떠나는 날은 이 휴대폰에만 있다. 다시 열면 첫 화면 맨 위에 남은 날, 그 동네의 새 소식, 달라진 AI 추천 수가 먼저 뜬다
@@ -137,12 +143,13 @@ $("trip").onsubmit = ev => {
   const saved = store.set("trip", trip); kept(); if (!saved) $("kept").textContent = SAY.noKeep; nextStep();
 };
 $("drop").onclick = () => { trip = null; store.set("trip", null); kept(); nextStep(); $("kept").textContent = "지웠습니다."; if (last) $("fresh").textContent = since(last, D.fate); else $("fresh").replaceChildren() };
-// 가기 전날 저녁 7시 일정 하나. 휴대폰 달력이 그 시각에 알린다
-function ics() {
-  const p2 = v => String(v).padStart(2, "0"), at = t => `${t.getFullYear()}${p2(t.getMonth() + 1)}${p2(t.getDate())}T${p2(t.getHours())}${p2(t.getMinutes())}00`, a = eve(), z = new Date(+a + 18e5), esc = s => s.replace(/[\\;,]/g, "\\$&").replace(/\n/g, "\\n");
-  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//eyes//ko", "BEGIN:VEVENT", `UID:${trip.day}-${encodeURIComponent(trip.slug)}@ai-daengnyang`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`, `DTSTART:${at(a)}`, `DTEND:${at(z)}`, `SUMMARY:${esc(`내일 ${D.name}: 목줄과 이름표 확인`)}`, `DESCRIPTION:${esc(`이름표의 전화번호가 맞는지 보세요.${D.center ? `\n놓쳤을 때: ${D.center.name} ${D.center.tel}` : ""}\n${new URL(url(D.slug), location.href).href}`)}`, "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:목줄과 이름표 확인", "TRIGGER:PT0M", "END:VALARM", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+// 달력 일정 하나. 휴대폰 달력이 그 시각에 알린다: 가기 전날 저녁 7시, 놓친 다음 날 아침 9시
+function ics(a, id, title, desc) {
+  const p2 = v => String(v).padStart(2, "0"), at = t => `${t.getFullYear()}${p2(t.getMonth() + 1)}${p2(t.getDate())}T${p2(t.getHours())}${p2(t.getMinutes())}00`, z = new Date(+a + 18e5), esc = s => s.replace(/[\\;,]/g, "\\$&").replace(/\n/g, "\\n");
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//eyes//ko", "BEGIN:VEVENT", `UID:${id}-${encodeURIComponent(D.slug)}@ai-daengnyang`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, "")}`, `DTSTART:${at(a)}`, `DTEND:${at(z)}`, `SUMMARY:${esc(title)}`, `DESCRIPTION:${esc(`${desc}\n${new URL(url(D.slug), location.href).href}`)}`, "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(title)}`, "TRIGGER:PT0M", "END:VALARM", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
 }
-$("cal").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics()], { type: "text/calendar" })); a.download = "trip.ics"; a.click(); $("kept").textContent = "받은 파일을 열면 휴대폰 달력에 들어갑니다." };
+const alarm = (say, ...v) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics(...v)], { type: "text/calendar" })); a.download = "trip.ics"; a.click(); $(say).textContent = "받은 파일을 열면 휴대폰 달력에 들어갑니다." }, center = D.center ? `${D.center.name} ${D.center.tel}` : "국가동물보호정보시스템 www.animal.go.kr";
+$("cal").onclick = () => alarm("kept", eve(), trip.day, `내일 ${D.name}: 목줄과 이름표 확인`, `이름표의 전화번호가 맞는지 보세요.\n놓쳤을 때: ${center}`);
 kept(); remind();
 
 // 눈들의 결말
@@ -181,6 +188,18 @@ $("strap").onclick = () => {
 };
 $("go-lost").onclick = () => top2($("now"));
 
+// QR 이름표: 번호는 저장하지 않는다. 적은 것이 바뀌면 앞서 만든 이름표를 치운다
+let made = 0; $("nametag").oninput = () => { made++; $("tag-out").hidden = true; $("tagged").textContent = "" };
+$("nametag").onsubmit = async ev => {
+  ev.preventDefault(); const v = ev.target.elements, mine = ++made, say = t => { if (mine === made) $("tagged").textContent = t }; $("tag-out").hidden = true;
+  try {
+    const m = await import(new URL(`${D.up}tag.mjs`, location.href)); if (!v.pet.value.trim() || !m.digits(v.tel.value)) return say("이름과 전화번호를 확인해 주세요. 전화번호는 010-0000-0000처럼 적습니다.");
+    const { link, canvas } = await m.make(v.pet.value.trim(), v.tel.value, new URL(`${D.up}tag.html`, location.href).href), png = canvas.toDataURL("image/png"); if (mine !== made) return;
+    $("tag-out").querySelector("img").src = $("tag-save").href = png; $("tag-see").href = link; $("tag-out").hidden = false; say("이름표를 만들었습니다. 저장해서 뽑은 다음 목줄에 달아 주세요.");
+  } catch { say("이름표를 만드는 파일을 받지 못했습니다. 연결을 확인하고 다시 눌러 주세요.") }
+};
+if (store.get("me")) $("nametag").elements.pet.value = String(store.get("me")).slice(0, 8);
+
 const COLOR = { home: "#ffe9b0", new: "#fff1cf", wait: "#ffbe55", gone: "#a08a62" };
 function picture(pet) {
   const c = document.createElement("canvas"), g = c.getContext("2d"), v = sets[cur], total = KEYS.reduce((a, k) => a + v[k], 0), css = getComputedStyle(document.body), sky = css.getPropertyValue("--sky"), sand = css.getPropertyValue("--sand"); c.width = 1080; c.height = 1350;
@@ -210,7 +229,7 @@ $("sheet").onsubmit = async ev => {
 const post = $("post"), f = post.elements, out = $("out");
 function write() {
   const w = f.when.value ? new Date(f.when.value) : null, when = w ? `${w.getMonth() + 1}월 ${w.getDate()}일 ${w.getHours()}시 ${String(w.getMinutes()).padStart(2, "0")}분쯤` : "";
-  const rest = [`${when} ${f.at.value || D.name}에서 놓쳤습니다.`.trim(), f.look.value, f.tel.value && `보신 분은 ${f.tel.value}로 연락 주세요.`, D.center && `이 지역 보호센터: ${D.center.name}\n${D.center.tel}`].filter(Boolean).join("\n"), title = document.createElement("b"); title.textContent = `${f.kind.value}를 찾습니다.\n`;
+  const rest = [`${when} ${f.at.value || D.name}에서 놓쳤습니다.`.trim(), f.look.value, f.tel.value && `보신 분은 연락 주세요: ${f.tel.value}`, D.center && `이 지역 보호센터: ${D.center.name}\n${D.center.tel}`].filter(Boolean).join("\n"), title = document.createElement("b"); title.textContent = `${f.kind.value}를 찾습니다.\n`;
   out.replaceChildren(fur(pair(f.kind.value, strap(f.look.value)), f.look.value), title, rest); out.classList.toggle("need", !f.tel.value);
 }
 $("lost").onclick = () => { post.hidden = false; f.when.value ||= new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16); write(); post.scrollIntoView({ block: "start" }) };
@@ -221,6 +240,16 @@ addEventListener("scroll", () => { const d = scrollY - was; if (performance.now(
 new IntersectionObserver(v => { writing = v[0].isIntersecting; place(true) }, { rootMargin: "0px 0px -45% 0px" }).observe(post);
 post.addEventListener("input", write); post.addEventListener("submit", ev => ev.preventDefault());
 const copy = async () => { try { await navigator.clipboard.writeText(out.textContent); $("copy").textContent = "복사했습니다" } catch { getSelection().selectAllChildren(out); $("copy").textContent = SAY.noCopy } };
+// 놓친 뒤에 이어지는 일: 결과 아래 단추에서 바로 열고, 길과 도움받을 곳과 알림을 AI 비서에게 한 번에 부탁한다
+document.querySelector('.todo [href="#post"]').onclick = ev => { ev.preventDefault(); $("lost").click() };
+// 자정을 넘겨 놓쳤으면 다음 날이 아니라 그날 아침이다
+const morning = () => { const t = new Date(); if (t.getHours() >= 9) t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0); return t }, when = () => `${new Date().getHours() < 9 ? "오늘" : "내일"} 아침 9시`;
+$("again").onclick = () => alarm("post-said", morning(), "again-" + Date.now(), "센터에 우리 아이가 들어왔는지 다시 묻기", center);
+$("ask").onclick = async () => {
+  const c = D.center, seen = [...new Set(D.eyes.map(v => v.at))].slice(0, 3), text = [`우리 ${f.kind.value}를 놓쳤어. 아래 내용을 보고 도와줘.`, out.textContent.trim(), "", `1. 지금 있는 곳에서 ${c ? `${c.name}(${c.addr})` : "가까운 보호센터"}까지 가는 길을 알려 줘.`, "2. 가까운 동물병원과 도움받을 수 있는 곳의 전화번호를 정리해 줘.", "3. 국가동물보호정보시스템(https://www.animal.go.kr/)에 올릴 분실 신고와, 동네 모임과 SNS에 올릴 글을 준비해 줘.", `4. ${when()}에 센터에 다시 전화하라고 알려 줘.`, seen.length && `5. 최근 다른 동물이 발견된 자리도 지도로 보여 줘: ${seen.join(" / ")}`, "", "모르는 것만 묻고 차례로 해 줘. 전화를 걸거나 신고하거나 글을 올리기 전에는 나에게 먼저 보여 줘."].filter(v => v !== 0).join("\n"), files = [new File([text], "lost-dog.txt", { type: "text/plain" })];
+  try { if (navigator.share) return await navigator.share(navigator.canShare?.({ files }) ? { text, files } : { text }) } catch (er) { if (er.name === "AbortError") return }
+  try { await navigator.clipboard.writeText(text); $("post-said").textContent = "부탁하는 글을 복사했습니다. AI 비서 앱에 붙여 넣으세요." } catch { $("post-said").textContent = text }
+};
 $("copy").onclick = copy; $("send").onclick = async () => { if (!navigator.share) return copy(); try { await navigator.share({ text: out.textContent }) } catch (er) { if (er.name !== "AbortError") copy() } };
 
 $("pick").onsubmit = ev => {
@@ -231,8 +260,10 @@ $("pick").onsubmit = ev => {
 if (document.body.dataset.failed) tellTop(SAY.failed(document.body.dataset.failed, u)); else if (old > 3) tellTop(SAY.old(old)); else if (document.body.dataset.failedAi) tellTop(SAY.failedAi(document.body.dataset.failedAi));
 // 엄지 막대가 결말의 제목, 탭, 결론 문장, 무리 이름을 반만 가리지 않는다. 첫 화면에서 막대에 걸리는 것이 있으면 그 높이만큼만 결말 구역을 내려 막대 뒤에서 시작하게 한다
 function clearBar() {
-  const f = $("fate"); f.style.paddingTop = ""; const bar = innerHeight - thumb.offsetHeight;
-  for (const e of f.querySelectorAll(":scope > h2:first-child, .tabs, #end p:not([hidden]), .panel:not([hidden]) .g p")) { const r = e.getBoundingClientRect(), top = r.top + scrollY; if (top < bar && top + r.height > bar) { f.style.paddingTop = Math.ceil(bar - top) + "px"; break } }
+  const bar = innerHeight - thumb.offsetHeight, pick = $("pick"), Y = q => document.querySelector(q).getBoundingClientRect(); pick.style.paddingTop = "";
+  const a = Y("#pick label").top + scrollY; if (a < bar && Y(".chips").bottom + scrollY > bar) pick.style.paddingTop = Math.ceil(bar - a) + "px";   // 여행지 고르기는 한 덩어리로 막대 위에 다 있거나 막대 아래에서 시작한다
+  { const f = $("fate"); f.style.paddingTop = "";
+  for (const e of f.querySelectorAll(":scope > h2:first-child, .tabs, #end p:not([hidden]), .panel:not([hidden]) .g p")) { const r = e.getBoundingClientRect(), top = r.top + scrollY; if (top < bar && top + r.height > bar) { f.style.paddingTop = Math.ceil(bar - top) + "px"; break } } }
 }
-clearBar(); document.fonts.ready.then(clearBar); addEventListener("resize", clearBar);
+clearBar(); document.fonts.ready.then(clearBar); let settle = 0; addEventListener("resize", () => { clearBar(); clearTimeout(settle); settle = setTimeout(() => { if (called && hail && scrollY < innerHeight) reveal() }, 300) });   // 창 크기가 다 바뀐 뒤 한 번만 맞춘다. 사람이 옮긴 화면은 그대로 둔다
 window.READY = true; const slow = $("stale"); if (slow && slow.textContent.startsWith("4초")) slow.remove();

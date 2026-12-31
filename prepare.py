@@ -26,22 +26,31 @@ LOST = re.compile("(?<!수)유실|실종|잃어버|목줄|리드줄|인식표|�
 SAME = {"동구", "서구", "남구", "북구", "중구", "강서구", "고성군"}  # 여러 시도에 있는 이름. 주소표에 시도(sido)가 있어야 한다
 def spot(at): return next((n for n, pat in SPOT if re.search(pat, at)), None)
 
+# 여러 곳이 함께 쓰는 끝말. 이것만으로 찾으면 북촌 한옥마을에 전주 한옥마을의 말이 붙는다
+COMMON = set("한옥마을 카페거리 커피거리 거리 문화의 골목 도로 해안도로 한강공원 동물원 케이블카 레일바이크 마켓 크리스마스 축제 호텔 그랜드 서울 부산 인천 제주 평창".split())
 def core(name):
-    n = re.sub(r"\(.*?\)", "", name).strip()
+    n = re.sub(r"\(.*?\)", "", name).strip(); w = n.split()
+    while len(w) > 1 and w[-1] in COMMON: w.pop()
+    n = " ".join(w)
     return re.sub(r"(해수욕장|해변|국립공원)$", "", n.split()[-1]) or n
 
 def quote(text, name):
     """그 장소를 말한 줄에서 가장 읽을 만한 한 토막. 표의 칸은 쉼표로 잇는다."""
-    c, best = core(name), ""
+    c, best, top, head = core(name), "", -1, ""
+    if name.split()[-1] in COMMON | {"숲길"}:  # 끝말이 흔한 곳은 온 이름이 있으면 그 줄에서만
+        full = re.search(r"\s*".join(map(re.escape, re.sub(r"\(.*?\)|\s", "", name))), text); c = full[0] if full else c
     for i, l in enumerate(L := text.split("\n")):
         if c not in l: continue
         s = clean(re.sub(r"\s*\|\s*", ", ", l.strip().strip("|")))
         if len(s) < 34 and i + 1 < len(L): s = (s + ". " + clean(L[i + 1])).strip(". ") if clean(L[i + 1]) else s
         s = re.sub(r"^(\d+[.)]|[-•])\s*", "", s)
-        if len(s) > len(best): best = s
+        h = re.match(r"[^:.]{2,24}(?=: )", s); h = h[0] if h and c not in h[0] else ""  # "낙산공원: …대학로와" 처럼 다른 곳을 말하는 줄
+        rank = 0 if re.match(r"\W*\[\d", l) else 1 if h else 2
+        if (rank, len(s)) > (top, len(best)): best, top, head = s, rank, h
     if len(best) > 96:
         k = max(0, best.find(c) - 10); k = best.rfind(" ", 0, k) + 1 if k else 0
-        best = ("… " if k else "") + best[k:k + 96].rsplit(" ", 1)[0].rstrip(",.") + "…"
+        k = 0 if k <= len(head) + 2 and head else k   # 머리 안에서 자르면 처음부터
+        best = ((head + ": " if head else "") + "… " if k else "") + best[k:k + 96].rsplit(" ", 1)[0].rstrip(",.") + "…"
     return best
 
 def main():
@@ -55,14 +64,14 @@ def main():
     last = datetime.datetime.strptime(max(i["happenDt"] for i in I), "%Y%m%d"); cut = f"{last - datetime.timedelta(6):%Y%m%d}"  # 최근 이레
     P, used, skipped = [], {}, 0
     for r in M:
-        ridges, qs, slug, n, ais, lost = {}, [], None, 0, set(), 0
+        ridges, qs, slug, n, ais, lost = {}, Counter(), None, 0, set(), 0
         for (w, s), d in D.items():
             for a in d["responses"]:
                 hit = [e for e in a["entities"] if e["name"] == r["n"] and e.get("role") == "answer"]
                 if not hit: continue
                 n += 1; lost += bool(LOST.search(a["response_text"] or "")); slug = slug or hit[0]["slug"]
                 if who(a["model_id"]): ais.add(who(a["model_id"]))
-                if s not in qs: qs.append(s)
+                qs[s] += 1   # 질문마다 이곳을 부른 답의 수
                 q = quote(a["response_text"] or "", r["n"])
                 if who(a["model_id"]) and len(q) >= 14 and who(a["model_id"]) not in ridges: ridges[who(a["model_id"])] = dict(ai=who(a["model_id"]), week=w, q=s, text=q)
         if not ridges: skipped += 1; continue
@@ -71,7 +80,7 @@ def main():
         inside = [i for i in I if r.get("sido", "") in i["orgNm"] + i["happenPlace"] and (s in i["orgNm"] or s in i["happenPlace"] or (s in ("제주시", "서귀포시") and "제주" in i["orgNm"] and s in i["happenPlace"]))]
         pat = re.compile(r["pat"])
         near = [i for i in inside if pat.search(i["happenPlace"])]
-        mine = lambda L: [i for i in L if s in i["orgNm"].split() or len(i["orgNm"].split()) == 1]  # 센터는 그 시군구가 낸 공고에서만 고른다
+        mine = lambda L: [i for i in L if s in i["orgNm"].split() or len(i["orgNm"].split()) == 1]
         c = Counter((i["careNm"], i["careTel"], i["careAddr"].strip()) for i in (mine(near) or mine(inside))).most_common(1)
         for i in near: used[i["desertionNo"]] = i
         eyes = [dict(id=i["desertionNo"], day=i["happenDt"], at=i["happenPlace"].strip(), kind=i["upKindNm"], breed=i["kindNm"], color=i["colorCd"], sex={"M": "수컷", "F": "암컷"}.get(i["sexCd"], ""), tag=bool(TAG.search(i["specialMark"] or "") and not NOTAG.search(i["specialMark"] or "")), mark=told(re.sub(r"\s+", " ", i["specialMark"] or "").strip()[:90]), care=i["careNm"], tel=i["careTel"])

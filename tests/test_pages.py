@@ -11,13 +11,17 @@ for i, n in enumerate(("제목", "설명", "공유 그림", "주소")): assert l
 for k, t in T.items():
     assert (D / "og" / urllib.parse.unquote(t[2]).split("/og/")[1]).exists(), "그림 없음 " + k
     assert "noindex" not in P[k] and "https://www.genrank.com/ko-kr/" in P[k], k
+assert all(len(re.findall(r'\sid="([^"]+)"', h)) == len(set(re.findall(r'\sid="([^"]+)"', h))) for h in P.values()), "한 쪽에 같은 id가 둘"
+import prepare
+bad = [(p["name"], r["text"][:40]) for p in S["places"] for r in p["ridges"] if prepare.core(p["name"]) not in r["text"] and re.sub(r"\(.*?\)|\s", "", p["name"]) not in re.sub(r"\s", "", r["text"])]; assert not bad, ("다른 곳의 말이 붙음", len(bad), bad[:3])
+cut = [(p["name"], q) for p in S["places"] for q, r in zip(re.findall(r'<q aria-hidden="true">(.*?)</q>', P["p/" + p["slug"]]), p["ridges"]) if prepare.core(p["name"]) in r["text"] and build.e(prepare.core(p["name"])) not in q]; assert not cut, ("짧은 글에 그 장소가 안 보임", len(cut), cut[:4])
 SI = {k: v["sido"] for k, v in json.loads((R / "shared/addr.json").read_text()).items() if v.get("sido")}  # 서울의 여러 구는 경기도 양주시의 보호센터가 맡는다
 assert all(SI[p["name"]] in p["center"]["addr"] or SI[p["name"]] == "서울" and "양주시" in p["center"]["addr"] for p in S["places"] if p["name"] in SI and p["center"]), "다른 시도의 보호센터"
 rd = (R / "README.md").read_text(); on_day = f"{int(S['until'][4:6])}월 {int(S['until'][6:])}일 구조 기록"
 for w in ("협재해수욕장", "을왕리해수욕장"):
     p = next(p for p in S["places"] if w in p["slug"]); v = list(p["fate"].values()); assert on_day not in rd or f"| {w} | {p['answers']}편 | {p['total']}마리 | {v.count('wait')}마리 | {p['center']['name']} {p['center']['tel']} |" in rd, ("README의 여행지 표", w)
 for p in S["places"]: assert p["name"].replace("&", "&amp;").replace("'", "&#x27;") in T["p/" + p["slug"]][0] and str(p["total"]) in T["p/" + p["slug"]][1], p["name"]
-L = [len(re.findall(r'href="https://www\.genrank\.com/ko-kr/[eq]/', h)) for h in P.values()]
+L = [len(re.findall(r'href=["\']https://www\.genrank\.com/ko-kr/[eq]/', h)) for h in P.values()]; links = sum(L)
 for p in S["places"]:
     h = P["p/" + p["slug"]]; assert build.e_url(p["slug"]) in h and all(build.q_url(r["q"]) in h for r in p["ridges"]), "원문 링크 빠짐 " + p["name"]
     c = list(p["fate"].values()); assert not c or f"주인에게 돌아감 {c.count('home')} · 입양이나 방사 {c.count('new')} · 기다림 {c.count('wait')} · 눈을 감음 {c.count('gone')}" in h and len(c) == p["total"], "결말 합계 " + p["name"]
@@ -133,11 +137,18 @@ print("dist/robots.txt:", " / ".join(l for l in (D / "robots.txt").read_text().s
 doc = (R / "README.md").read_text(); f = S["facts"]
 # 읽는 쪽이 앞부분만 볼 수 있으므로 핵심은 모두 앞 5,950자에 둔다. 앞 표의 글은 눌러 본 기록(docs/run.txt) 그대로다
 top, ran = doc[:5950], (R / "docs/run.txt").read_text()
-for word in ("## 답에서 찾은 것", "## 실행", "/api/v2/questions/", "genrank.com/ko-kr/q/", "| 누르거나 넣은 것 |", "docs/shots/galaxy.jpg", "@media (max-width: 699px) and (max-height: 699px)", "| 새벽 API 실패 |", "--gap-4-line", "## 다시 열 이유", "## 쪽마다 제 주소", "[받기 실패](docs/shots/state-broken.png) |"): assert word in top, ("README 앞부분에 없음", word, doc.find(word))
-rows = re.findall(r"(?m)^\| .+? \| (.+) \|$", doc[doc.index("| 누르거나 넣은 것 |"):doc.index("화면에 뜬 글을 `tests/demo.mjs`")])[1:]; assert len(rows) == 7 and all(x in ran for r in rows for x in r.split(" / ")), ("앞 표가 눌러 본 기록과 다름", rows)
-if f"~{build.day(S['until'])})" in doc: assert f"{f['some']}곳은 같은 읍면동" in doc and f"{f['now']}곳에는 지금도" in doc and f"안락사된 개는 {f['dead']}마리" in doc, "README와 화면의 수가 다름"
+for word in ("## 답에서 찾은 것", "## 실행", "/api/v2/questions/", "genrank.com/ko-kr/q/", "| 누르거나 넣은 것 |", "docs/shots/galaxy.jpg", "@media (max-width: 699px) and (max-height: 699px)", "| 새벽 API 실패 |", "--gap-4-line", "## 다시 열 이유", "## 쪽마다 제 주소", "[받기 실패](docs/shots/state-broken.png) |", "`noindex`는 없습니다."): assert word in top, ("README 앞부분에 없음", word, doc.find(word))
+rows = re.findall(r"(?m)^\| .+? \| (.+) \|$", doc[doc.index("| 누르거나 넣은 것 |"):doc.index("화면에 뜬 글을 `tests/demo.mjs`")])[1:]; assert len(rows) == 10 and all(x in ran for r in rows for x in r.split(" / ")), ("앞 표가 눌러 본 기록과 다름", rows)
+if f"~{build.day(S['until'])})" in doc: assert f"{f['some']}곳은 같은 읍면동" in doc and f"{f['now']}곳에는 지금도" in doc and f"안락사된 개는 {f['dead']}마리" in doc and f"원문 링크 {links:,}개" in doc, "README와 화면의 수가 다름"
 
 near = re.findall(r"(\d+)마리 가운데 집에 간 (\d+), 입양·방사 (\d+), 기다리는 (\d+), 감은 눈 (\d+)", P["."]); assert near and all(int(a) == sum(map(int, b)) for a, *b in near), ("다른 여행지 목록의 수가 합과 다름", near[:3])
+# 질문 쪽의 순서와 답 수를 받아 둔 답에서 다시 센다. 이름 칸이 없는 곳은 이름을 부르라고 하지 않는다
+for q in S["questions"]:
+    A = [a for f in glob.glob(str(R / f"raw/genrank/*__{q}.json")) for a in json.load(open(f))["responses"]]; L = re.findall(r'<li><a href="\.\./\.\./p/[^"]+">([^<]+)</a><span>이 질문의 답 (\d+)편', P[f"q/{q}"] if f"q/{q}" in P else P[f"q/{q}/"])
+    N = [sum(any(build.e(x["name"]) == n and x.get("role") == "answer" for x in a["entities"]) for a in A) for n, _ in L]; assert [int(c) for _, c in L] == N == sorted(N, reverse=True), ("질문 쪽의 순서", q, L[:4], N[:4])
+    assert len(L) == sum(q in p["qs"] for p in S["places"]), ("질문 쪽의 곳 수", q)
+bad = [k for k, h in P.items() if "<h1>" in h and "이름을 부르면" in re.search(r"<h1>(.*?)</h1>", h)[1] and 'id="hail"' not in h]; assert not bad, ("이름 칸이 없는데 부르라고 함", len(bad), bad[:3])
+assert all(w in P["."] for w in ("AI가 추천한 곳에 없습니다", "새벽 자료를 받지 못했습니다", "파일을 받지 못했습니다", "4초가 넘었습니다")), "안내 글이 첫 HTML에 없음"
 # 여백은 이름 붙은 네 값(4, 8, 20, 48px)만 쓴다. 그림을 겹치거나 가운데에 맞추는 값과 고정 단추 자리는 여백이 아니라 따로 적어 둔다
 ART = {"-1px", "-24px", "-28px", "-30px", "-6px", "62px", "130px"}; CSS = re.sub(r"/\*.*?\*/", "", "".join((R / "static" / f).read_text() for f in ("style.css", "phone.css")), flags=re.S)
 V = [v for x in re.findall(r"(?<![\w-])(?:(?:margin|padding)(?:-\w+)*|gap)\s*:\s*([^;}]+)", CSS) for v in re.findall(r"var\(--gap-\d+-[\w-]+\)|(?<![\w.-])-?\d+px", x)]
