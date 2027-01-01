@@ -15,13 +15,14 @@ def told(m):
 def clean(t):
     t = re.sub(r"\(\[[^\]]*\]\([^)]*\)\)|!\[[^\]]*\]\([^)]*\)", "", t)
     t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", t)
+    t = re.sub(r"\(출처:[^)]*(\)|$)", "", t)
     t = re.sub(r"https?://\S+|\[\d[\d, ]*\]|[*_`#>]+|[\U0001F000-\U0001FAFF\u2600-\u27bf\ufe0f]", "", t)
     t = re.sub(r"\\([^\w\s])", r"\1", t)
     return re.sub(r"\s+", " ", t).strip(" -|:·,")
 
 SPOT = [("아파트와 빌라", "아파트|빌라|주공|자이|푸르지오|맨션|단지|빌딩"), ("가게와 편의점 앞", "편의점|CU|GS|세븐일레븐|마트|식당|카페|상가|슈퍼|펜션|호텔|리조트|민박"), ("학교와 관공서", "학교|초교|유치원|면사무소|읍사무소|주민센터|경찰|파출소|지구대|119|소방|회관|병원|의료원"), ("주차장", "주차장"), ("공원과 물가", "공원|산책로|하천|천변|해수욕장|해변|항|포구|저수지|둘레길|등산로"), ("창고와 농장, 공사장", "창고|농장|공장|공사|축사|과수원|목장|밭|비닐하우스"), ("큰길과 교차로", "도로|교차로|사거리|삼거리|대로변|터널|다리|육교")]
 FATE = {"종료(반환)": "home", "종료(입양)": "new", "종료(기증)": "new", "종료(방사)": "new", "보호중": "wait", "종료(안락사)": "gone", "종료(자연사)": "gone"}
-TAG, NOTAG = re.compile("목줄|목걸이|하네스|인식표"), re.compile("(목줄|목걸이|하네스|인식표)[^.,]{0,6}(없|미착용|x|X|안 ?함)")
+TAG, NOTAG = re.compile("목줄|목걸이|하네스|인식표"), re.compile("(목줄|목걸이|하네스|인식표)[^.,칩]{0,6}(없|미착용|x|X|안 ?함)")   # "목줄착용 칩없음"의 없음은 칩의 말이다
 LOST = re.compile("(?<!수)유실|실종|잃어버|목줄|리드줄|인식표|보호소|동물보호센터|동물등록")  # 개를 놓쳤을 때를 말한 답을 고르는 말
 SAME = {"동구", "서구", "남구", "북구", "중구", "강서구", "고성군"}  # 여러 시도에 있는 이름. 주소표에 시도(sido)가 있어야 한다
 def spot(at): return next((n for n, pat in SPOT if re.search(pat, at)), None)
@@ -40,9 +41,12 @@ def quote(text, name):
     if name.split()[-1] in COMMON | {"숲길"}:  # 끝말이 흔한 곳은 온 이름이 있으면 그 줄에서만
         full = re.search(r"\s*".join(map(re.escape, re.sub(r"\(.*?\)|\s", "", name))), text); c = full[0] if full else c
     for i, l in enumerate(L := text.split("\n")):
-        if c not in l: continue
+        if c not in l or "[[" in l or "대백과" in l: continue   # 참고문헌 줄은 말이 아니다
         s = clean(re.sub(r"\s*\|\s*", ", ", l.strip().strip("|")))
-        if len(s) < 34 and i + 1 < len(L): s = (s + ". " + clean(L[i + 1])).strip(". ") if clean(L[i + 1]) else s
+        s = re.sub(r"^[’”][^.]*\.\s*", "", s)   # 링크를 지우고 남은 앞 문장의 꼬리
+        bare = len(re.sub(r"[\W_\d]", "", s.replace(name, "").replace(c, ""))) < 4; nxt = clean(L[i + 1]) if i + 1 < len(L) else ""   # 이름만 적힌 줄
+        if bare and not re.search(r"[가-힣](다|요|음|함|곳|됨)\.?$|[.]\s", nxt): continue   # 다음 줄이 설명이 아니라 다른 장소의 이름이면 말이 아니다
+        if len(s) < 34 and nxt and "|" not in L[i + 1]: s = (s + ". " + nxt).strip(". ")
         s = re.sub(r"^(\d+[.)]|[-•])\s*", "", s)
         h = re.match(r"[^:.]{2,24}(?=: )", s); h = h[0] if h and c not in h[0] else ""  # "낙산공원: …대학로와" 처럼 다른 곳을 말하는 줄
         rank = 0 if re.match(r"\W*\[\d", l) else 1 if h else 2
@@ -63,8 +67,10 @@ def main():
     Q = {s: d["question"].get("text") or d["question"].get("question") or d["question"].get("title") for (w, s), d in D.items()}
     last = datetime.datetime.strptime(max(i["happenDt"] for i in I), "%Y%m%d"); cut = f"{last - datetime.timedelta(6):%Y%m%d}"  # 최근 이레
     P, used, skipped = [], {}, 0
+    same = lambda r: (r.get("sido", ""), r["sgg"], *sorted(r["dong"])); pats = defaultdict(list)   # 같은 읍면동의 곳은 같은 공고를 센다. 한 곳의 이름으로 찾은 공고도 함께 쓴다
+    for r in M: pats[same(r)].append(r["pat"])
     for r in M:
-        ridges, qs, slug, n, ais, lost = {}, Counter(), None, 0, set(), 0
+        ridges, qs, slug, n, ais, lost, named = {}, Counter(), None, 0, set(), 0, None
         for (w, s), d in D.items():
             for a in d["responses"]:
                 hit = [e for e in a["entities"] if e["name"] == r["n"] and e.get("role") == "answer"]
@@ -73,13 +79,17 @@ def main():
                 if who(a["model_id"]): ais.add(who(a["model_id"]))
                 qs[s] += 1   # 질문마다 이곳을 부른 답의 수
                 q = quote(a["response_text"] or "", r["n"])
+                if who(a["model_id"]) and not named and re.search("(?m)^\\W*" + re.escape(r["n"]) + "\\W*$", a["response_text"] or ""): named = dict(ai=who(a["model_id"]), week=w, q=s, text=r["n"], bare=True)
                 if who(a["model_id"]) and len(q) >= 14 and who(a["model_id"]) not in ridges: ridges[who(a["model_id"])] = dict(ai=who(a["model_id"]), week=w, q=s, text=q)
+        if not ridges and named: ridges[named["ai"]] = named   # 답마다 이름만 올린 곳은 이름 그대로 싣는다
         if not ridges: skipped += 1; continue
         s, dongs = r["sgg"], r["dong"]
         assert s not in SAME or r.get("sido"), ("주소표에 시도가 없음", r["n"])
         inside = [i for i in I if r.get("sido", "") in i["orgNm"] + i["happenPlace"] and (s in i["orgNm"] or s in i["happenPlace"] or (s in ("제주시", "서귀포시") and "제주" in i["orgNm"] and s in i["happenPlace"]))]
-        pat = re.compile(r["pat"])
-        near = [i for i in inside if pat.search(i["happenPlace"])]
+        pat = re.compile("|".join(dict.fromkeys(pats[same(r)])))
+        at = lambda i: re.sub(f"{s}(?=[가-힣])", s + " ", i["happenPlace"])   # "원주시지정면"처럼 붙여 적은 주소
+        other = lambda t: not any(d in t for d in dongs) and re.search(r"(?<![가-힣])[가-힣]{2,4}(동|읍|면)(?![가-힣])", t)
+        near = [i for i in inside if pat.search(at(i)) and not other(at(i))]
         mine = lambda L: [i for i in L if s in i["orgNm"].split() or len(i["orgNm"].split()) == 1]
         c = Counter((i["careNm"], i["careTel"], i["careAddr"].strip()) for i in (mine(near) or mine(inside))).most_common(1)
         for i in near: used[i["desertionNo"]] = i

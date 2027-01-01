@@ -93,8 +93,10 @@ for (const w of [320, 390, 1280]) {
 }
 for (const [w, h] of [[320, 568], [360, 640], [390, 780], [411, 722], [1280, 800]]) for (const path of ["", "p/" + encodeURIComponent("창덕궁") + "/", "p/" + encodeURIComponent("관악산") + "/"]) {
   const p = await (await b.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true })).newPage(); await p.goto(base + path); await p.evaluate(() => document.fonts.ready);
-  const first = await p.evaluate(() => { const bar = $("thumb").getBoundingClientRect().top, f = $("hail"); return document.querySelector(".cite q").getBoundingClientRect().bottom <= bar && document.querySelector(".hint").getBoundingClientRect().bottom <= bar && (!f || f.getBoundingClientRect().bottom <= bar) });
-  ok(first, `AI의 말이나 이름 칸이 단추에 가린다 ${w}x${h} ${path}`); ok(await p.evaluate(() => document.querySelector(".cite a span").getBoundingClientRect().bottom <= $("thumb").getBoundingClientRect().top), `원문 쪽지가 단추에 가린다 ${w}x${h} ${path}`); await p.context().close();
+  const first = await p.evaluate(() => { const bar = $("thumb").getBoundingClientRect().top, f = $("hail"); return document.querySelector(".hint").getBoundingClientRect().bottom <= bar && (!f || f.getBoundingClientRect().bottom <= bar) });
+  ok(first, `안내나 이름 칸이 단추에 가린다 ${w}x${h} ${path}`); ok(await p.evaluate(() => document.querySelector(".ais a").getBoundingClientRect().bottom <= $("thumb").getBoundingClientRect().top), `원문 링크가 단추에 가린다 ${w}x${h} ${path}`);
+  if (await p.locator("#hail").count()) { const F = () => p.evaluate(() => Math.round(document.querySelector(".field").getBoundingClientRect().height)), a = await F(); await p.fill("[name=me]", "보리"); await p.click("#hail button"); await p.waitForTimeout(1600); const c = await F(); ok(Math.abs(a - c) <= 2, `부르면 동물이 작아진다 ${w}x${h} ${path} ${a} ${c}`) }
+   await p.context().close();
 }
 { const p = await (await m.newContext({ viewport: { width: 390, height: 780 } })).newPage(); await p.goto(base); await p.click("#go-end"); await p.waitForFunction(() => /돌아봤습니다/.test(document.querySelector(".hint").innerText), null, { timeout: 9000 }); await p.waitForTimeout(500); ok(await p.locator(".eye.turn").count() > 0, "소리를 들으면 돌아본다"); await p.waitForFunction(() => document.querySelector("#night.near"), null, { timeout: 14000 }); ok(true, "소리가 계속 나도 끝난다"); await m.close() }
 for (const reducedMotion of ["no-preference", "reduce"]) {   // 화면이 밀려도 다음 단추가 있고, 달력 단추의 빛은 세 바퀴 돌고 멈춘다

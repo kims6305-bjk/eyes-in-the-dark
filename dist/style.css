@@ -56,7 +56,7 @@ button:active, .btn:active, .call:active { transform: translateY(2px); }
     "call-the-name";
 }
 .where { grid-area: day-what-ai-says; } .edge { grid-area: shoreline; } .ground { grid-area: night-waiting-eyes; } .say { grid-area: call-the-name; }
-.where { padding: var(--gap-20-same-story) var(--gap-20-same-story) 0; background: var(--sky); color: #fff; }
+.where { padding: var(--gap-20-same-story) var(--gap-20-same-story) var(--gap-8-attached); background: var(--sky); color: #fff; }
 .name { margin: 0 0 var(--gap-8-attached); font-size: var(--text-20-button); line-height: 1.2; }   /* 어디: 결론을 받치는 작은 자리 */
 /* 결론 한 문장. 첫 줄은 작게 받치고, 둘째 줄 끝의 수가 띠에서 가장 크다. 이름을 부르면 집에 간 수가 그 자리를 잇는다 */
 .where .lead { margin: 0 0 var(--gap-8-attached); font: 700 var(--text-20-button)/1.2 var(--text); }
@@ -144,7 +144,7 @@ body:has(.rang) #tilt { display: none; }   /* 부르면 모두 켜지므로 비�
 #fresh { margin: 0 0 var(--gap-8-attached); padding: var(--gap-8-attached) var(--gap-20-same-story); font-weight: 600; color: var(--dark); background: var(--ink); }
 #fresh b { font-size: var(--text-20-button); }
 #fresh a { display: inline-block; padding: var(--touch-12) 0; margin: calc(var(--touch-12) * -1) 0; }
-#stale { margin: 0 0 var(--gap-8-attached); padding: var(--gap-8-attached) var(--gap-20-same-story); color: var(--dark); background: var(--eye); }
+#stale { margin: 0 0 var(--gap-8-attached); padding: var(--gap-8-attached) var(--gap-20-same-story); color: var(--ink); background: var(--shade); }
 .sit a, .src a, .unsaid a { color: var(--ink); }                                    /* 누르는 글은 둘레의 설명보다 밝다 */
 #fate > .src { margin: var(--gap-8-attached) 0; }                                    /* 출처끼리는 붙는다 */
 .sit a, .src a { display: inline-block; padding: var(--touch-12) 0; margin: calc(var(--touch-12) * -1) 0; }
@@ -293,10 +293,10 @@ footer { padding-top: var(--gap-20-same-story); padding-bottom: var(--gap-48-nex
 .thumb { display: grid; grid-template-columns: 1fr auto; position: fixed; inset: auto 0 0 0; z-index: 5; max-width: 640px; margin: auto; background: #2a2318; transition: transform .2s; }   /* 막대는 한 면이고 빨강은 그 안의 단추 하나다 */
 .thumb.away { transform: translateY(100%); visibility: hidden; }   /* 내려 읽거나 찾는 글을 쓰는 동안에는 비켜 선다 */
 /* 막대의 두 단추는 읽는 글꼴 16px로 물러난다. 첫 화면에서 큰 단추는 이름 칸의 부르기 하나다 */
-.thumb button { min-height: 60px; font: 600 var(--text-16-body)/1.2 var(--text); white-space: nowrap; }
+.thumb > * { min-height: 60px; font: 600 var(--text-16-body)/1.2 var(--text); white-space: nowrap; }
 .thumb button:first-child { color: #fff6e3; background: #2a2318; }
-.thumb button:last-child::after { content: ""; position: absolute; inset: calc(var(--gap-8-attached) * -1); }   /* 급할 때 빗나가지 않게, 누르는 자리는 막대 높이 60px 전체 */
-.thumb button:last-child { position: relative; min-height: 44px; margin: var(--gap-8-attached); font-weight: 700; color: #fff; background: var(--call); }     /* 급한 단추는 어디서나 빨강 */
+.thumb a::after { content: ""; position: absolute; inset: calc(var(--gap-8-attached) * -1); }   /* 급할 때 빗나가지 않게, 누르는 자리는 막대 높이 60px 전체 */
+.thumb a { display: grid; place-items: center; padding: 0 var(--gap-20-same-story); text-decoration: none; position: relative; min-height: 44px; margin: var(--gap-8-attached); font-weight: 700; color: #fff; background: var(--call); }     /* 급한 단추는 어디서나 빨강 */
 
 @media (hover: hover) { .voices { scrollbar-width: thin; } button:hover, .btn:hover, .call:hover { filter: brightness(1.08); } }
 @media (min-width: 700px) { header, main, footer { max-width: 520px; } .thumb { max-width: 520px; } .eye, .gone-by { --fit: 1.2; } .dawn { width: 100%; margin-inline: 0; } .night { margin-inline: 0; } .thumb button:first-child { min-height: 60px; } }

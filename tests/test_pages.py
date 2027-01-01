@@ -24,13 +24,18 @@ for p in S["places"]: assert p["name"].replace("&", "&amp;").replace("'", "&#x27
 L = [len(re.findall(r'href=["\']https://www\.genrank\.com/ko-kr/[eq]/', h)) for h in P.values()]; links = sum(L)
 for p in S["places"]:
     h = P["p/" + p["slug"]]; assert build.e_url(p["slug"]) in h and all(build.q_url(r["q"]) in h for r in p["ridges"]), "원문 링크 빠짐 " + p["name"]
-    c = list(p["fate"].values()); assert not c or f"주인에게 돌아감 {c.count('home')} · 입양이나 방사 {c.count('new')} · 기다림 {c.count('wait')} · 눈을 감음 {c.count('gone')}" in h and len(c) == p["total"], "결말 합계 " + p["name"]
+    c = list(p["fate"].values()); assert not c or f"주인에게 돌아감 {c.count('home')} · 입양, 기증, 방사 {c.count('new')} · 기다림 {c.count('wait')} · 눈을 감음 {c.count('gone')}" in h and len(c) == p["total"], "결말 합계 " + p["name"]
 assert all(build.e_url(p["slug"]) in P["."] for p in S["places"]), "첫 화면에 빠진 장소"
 assert "Disallow" not in (D / "robots.txt").read_text() and "\nUser-agent: *\nAllow: /\n" in (D / "robots.txt").read_text() and (D / "sitemap.xml").read_text().count("<loc>") == len(P)
 assert 'data-failed="2026-12-28"' in build.shell({**S, "failed": "2026-12-28"}, "https://x", "", "t", "d", "") and "data-failed" not in P["."]
 boards = [m for h in P.values() for m in re.findall(r'<q aria-hidden="true">([^<]*…)</q>', h)]
 assert boards and not [b for b in boards if b.count("(") > b.count(")") and ")" not in b and b.rstrip("…").endswith("(")], "괄호"
 assert build.brief("부산(해운대, 광안리), 경주(불국사, 황리단길)와 울산", 24) == "부산(해운대, 광안리)…", build.brief("부산(해운대, 광안리), 경주(불국사, 황리단길)와 울산", 24)
+near = {}; A = json.loads((R / "shared/addr.json").read_text())
+for p in S["places"]: a = A[p["name"]]; near.setdefault((a.get("sido"), a["sgg"], *sorted(a["dong"])), set()).add(tuple(sorted(p["fate"])))
+assert all(len(v) == 1 for v in near.values()), ("같은 읍면동인데 다른 공고를 셈", [k for k, v in near.items() if len(v) > 1])
+assert prepare.NOTAG.search("목줄 없음") and prepare.NOTAG.search("목줄,목걸이 미착용") and not prepare.NOTAG.search("초록목줄착용 칩없음"), "목줄을 찬 개"
+assert '<p id="stale"' in build.question({**S, "failed": "2026-12-28"}, "https://x", next(iter(S["questions"]))) and not any('<p id="stale"' in h for h in P.values()), "질문 쪽의 실패 알림"
 print("쪽", len(P), "제목, 설명, 주소 모두 다름. 공유 그림", len({t[2] for t in T.values()}), "장. 막은 쪽 0. GenRank.com 원문 링크", f"{sum(L):,}개, 가장 적은 쪽도", min(L), "개")
 
 # 숫자 옆에 바로 원문 링크와 측정 주가 있고, 공유 주소가 그 쪽의 정본 주소와 같다
@@ -141,7 +146,7 @@ for word in ("## 답에서 찾은 것", "## 실행", "/api/v2/questions/", "genr
 rows = re.findall(r"(?m)^\| .+? \| (.+) \|$", doc[doc.index("| 누르거나 넣은 것 |"):doc.index("화면에 뜬 글을 `tests/demo.mjs`")])[1:]; assert len(rows) == 10 and all(x in ran for r in rows for x in r.split(" / ")), ("앞 표가 눌러 본 기록과 다름", rows)
 if f"~{build.day(S['until'])})" in doc: assert f"{f['some']}곳은 같은 읍면동" in doc and f"{f['now']}곳에는 지금도" in doc and f"안락사된 개는 {f['dead']}마리" in doc and f"원문 링크 {links:,}개" in doc, "README와 화면의 수가 다름"
 
-near = re.findall(r"(\d+)마리 가운데 집에 간 (\d+), 입양·방사 (\d+), 기다리는 (\d+), 감은 눈 (\d+)", P["."]); assert near and all(int(a) == sum(map(int, b)) for a, *b in near), ("다른 여행지 목록의 수가 합과 다름", near[:3])
+near = re.findall(r"(\d+)마리 가운데 집에 간 (\d+), 입양·기증·방사 (\d+), 기다리는 (\d+), 감은 눈 (\d+)", P["."]); assert near and all(int(a) == sum(map(int, b)) for a, *b in near), ("다른 여행지 목록의 수가 합과 다름", near[:3])
 # 질문 쪽의 순서와 답 수를 받아 둔 답에서 다시 센다. 이름 칸이 없는 곳은 이름을 부르라고 하지 않는다
 for q in S["questions"]:
     A = [a for f in glob.glob(str(R / f"raw/genrank/*__{q}.json")) for a in json.load(open(f))["responses"]]; L = re.findall(r'<li><a href="\.\./\.\./p/[^"]+">([^<]+)</a><span>이 질문의 답 (\d+)편', P[f"q/{q}"] if f"q/{q}" in P else P[f"q/{q}/"])

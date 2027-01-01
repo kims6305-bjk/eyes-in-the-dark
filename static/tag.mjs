@@ -25,7 +25,7 @@ if (document.body.dataset.tag !== undefined) {
     $("demo").hidden = !!t; $("demo").textContent = location.hash.length > 1 ? "이름표를 읽지 못했습니다. 이름표에 적힌 번호로 전화해 주세요." : "예시 화면입니다. 이름표를 찍으면 그 개의 이름과 연락처가 나옵니다."; $("here").disabled = !t; $("call").hidden = !t; $("sms").hidden = true; $("said").textContent = "";
     if (!t) return; $("call").href = `tel:${t.tel}`; $("num").textContent = pretty(t.tel);
     $("here").onclick = () => {
-      $("said").textContent = "지금 있는 곳을 찾고 있습니다."; const send = (where, say) => { const a = $("sms"); a.href = `sms:${t.tel}?&body=${encodeURIComponent(`${t.name}, 여기 있어요. ${where}`)}`; a.hidden = false; $("said").textContent = say; a.click() };
+      $("said").textContent = "지금 있는 곳을 찾고 있습니다."; const from = location.hash, send = (where, say) => { if (location.hash !== from) return; const a = $("sms"); a.href = `sms:${t.tel}?&body=${encodeURIComponent(`${t.name}, 여기 있어요. ${where}`)}`; a.hidden = false; $("said").textContent = say; a.click() };
       if (!navigator.geolocation) return send("있는 곳: ", "위치를 읽지 못했습니다. 문자에 있는 곳을 적어 주세요.");
       navigator.geolocation.getCurrentPosition(p => send(`https://map.kakao.com/link/map/${encodeURIComponent(t.name)},${p.coords.latitude.toFixed(6)},${p.coords.longitude.toFixed(6)}`, "문자 앱이 열리면 보내기를 눌러 주세요."), () => send("있는 곳: ", "위치를 읽지 못했습니다. 문자에 있는 곳을 적어 주세요."), { enableHighAccuracy: true, timeout: 10000 });
     };
