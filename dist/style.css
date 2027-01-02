@@ -118,7 +118,7 @@ button:active, .btn:active, .call:active { transform: translateY(2px); }
 .near .eye[data-k=dog] .pair { transform: rotate(var(--a)) scale(calc(var(--s) * var(--fit, 1) * 1.12)); transition-duration: 1.4s; }
 .near .eye[data-k=dog]:nth-of-type(3n) .pair { transition-delay: .5s; }
 .near .eye[data-k=dog]:nth-of-type(3n+1) .pair { transition-delay: 1s; }
-.tag { display: none; position: absolute; z-index: 2; left: 50%; top: 96%; padding: var(--gap-4-line) var(--gap-8-attached); transform: translateX(-50%); font: 600 var(--text-14-note)/1.4 var(--text); white-space: nowrap; color: var(--dark); background: var(--ink); }
+.tag { display: none; position: absolute; z-index: 2; left: 50%; top: calc(96% - 9px); padding: var(--gap-4-line) var(--gap-8-attached); transform: translateX(-50%); font: 600 var(--text-14-note)/1.4 var(--text); white-space: nowrap; color: var(--dark); background: var(--ink); }
 .tag b { display: inline-block; position: relative; margin-left: var(--gap-4-line); padding: var(--gap-4-line) var(--gap-8-attached); color: var(--dark); background: var(--eye); }   /* 누르는 곳임을 다른 단추와 같은 노란 면으로 알린다 */
 .tag.r { left: auto; right: -12px; transform: none; }
 .tag.l { left: -12px; transform: none; }
@@ -322,3 +322,6 @@ footer { padding-top: var(--gap-20-same-story); padding-bottom: var(--gap-48-nex
 }
 @media (prefers-reduced-motion: reduce) { :is(#cal, .tag b) svg { display: none !important; } * { transition: none !important; animation: none !important; } }
 .handoff{margin:var(--gap-20-same-story) 0 0}.handoff img{display:block;width:100%;height:auto}.handoff figcaption{margin-top:var(--gap-8-attached)}
+/* 적은 자리와 고른 곳이 다를 때의 알림 */
+#mixed:empty { display: none } #mixed { font-weight: 700 } #mixed button { display: block; min-height: 44px; margin-top: var(--gap-8-attached) }
+#miss a { display: inline-block; line-height: 44px; margin-right: var(--gap-8-attached) }

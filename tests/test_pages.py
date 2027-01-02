@@ -145,11 +145,18 @@ top, ran = doc[:5950], (R / "docs/run.txt").read_text()
 W = {}  # README 앞의 응답 원문과 편수를 받아 둔 파일에서 다시 센다
 for f_ in sorted((R / "raw/genrank").glob("*.json"), reverse=True):
     for r in json.loads(f_.read_text())["responses"]: W[f_.name[:10]] = W.get(f_.name[:10], 0) + any(x["slug"] == "제주-협재해수욕장" for x in r["entities"])
-raw_line = re.search(r'response_text  "(.+)"\n', top)[1]; assert any(raw_line in r["response_text"].split("\n") for r in json.loads((R / re.search(r"raw/genrank/\S+\.json", top)[0]).read_text())["responses"]), "README 앞의 응답 원문"
-said = re.search(r"다시 셈: (.+) = (\d+)편", top); now = [(w, c) for w, c in W.items() if f"{int(w[5:7])}월 {int(w[8:])}일 " in said[1]]; assert " + ".join(f"{int(w[5:7])}월 {int(w[8:])}일 {c}편" for w, c in now) == said[1] and sum(c for _, c in now) == int(said[2]), ("README 앞의 편수", said[0], now)
-for word in ("## 답에서 찾은 것", "## 실행", "/api/v2/questions/", "genrank.com/ko-kr/q/", "| 누르거나 넣은 것 |", "docs/shots/galaxy.jpg", "@media (max-width: 699px) and (max-height: 659px)", "| 새벽 API 실패 |", "--gap-4-line", "## 다시 열 이유", "## 쪽마다 제 주소", "[받기 실패](docs/shots/state-broken.png) |", "`noindex`는 없습니다."): assert word in top, ("README 앞부분에 없음", word, doc.find(word))
-rows = re.findall(r"(?m)^\| .+? \| (.+) \|$", doc[doc.index("| 누르거나 넣은 것 |"):doc.index("화면에 뜬 글을 `tests/demo.mjs`")])[1:]; assert len(rows) == 10 and all(x in ran for r in rows for x in r.split(" / ")), ("앞 표가 눌러 본 기록과 다름", rows)
+raw_line = re.search(r'response_text  "(.+)"\n', doc)[1]; assert any(raw_line in r["response_text"].split("\n") for r in json.loads((R / re.search(r"raw/genrank/\S+\.json", doc)[0]).read_text())["responses"]), "README의 응답 원문"
+said = re.search(r"다시 셈: (.+) = (\d+)편", doc); now = [(w, c) for w, c in W.items() if f"{int(w[5:7])}월 {int(w[8:])}일 " in said[1]]; assert " + ".join(f"{int(w[5:7])}월 {int(w[8:])}일 {c}편" for w, c in now) == said[1] and sum(c for _, c in now) == int(said[2]), ("README 앞의 편수", said[0], now)
+for word in ("## 답에서 찾은 것", "## 실행", "/api/v2/questions/", "genrank.com/ko-kr/q/", "| 누르거나 넣은 것 |", "docs/shots/galaxy.jpg", "@media (max-width: 699px) and (max-height: 659px)", "| 새벽 API 실패 |", "orientation: landscape", "## 다시 열 이유", "## 쪽마다 제 주소", "[받기 실패](docs/shots/state-broken.png) |", "`noindex`는 없습니다."): assert word in top, ("README 앞부분에 없음", word, doc.find(word))
+rows = re.findall(r"(?m)^\| .+? \| (.+) \|$", doc[doc.index("| 누르거나 넣은 것 |"):doc.index("화면에 뜬 글을 `tests/demo.mjs`")])[1:]; assert len(rows) == 8 and all(x in ran for r in rows for x in r.split(" / ")), ("앞 표가 눌러 본 기록과 다름", rows)
 if f"~{build.day(S['until'])})" in doc: assert f"{f['some']}곳은 같은 읍면동" in doc and f"{f['now']}곳에는 지금도" in doc and f"안락사된 개는 {f['dead']}마리" in doc and f"원문 링크 {links:,}개" in doc, "README와 화면의 수가 다름"
+if f"~{build.day(S['until'])})" in doc:   # 기간, 목줄이 적힌 개와 나머지의 수와 비율, 지난 이레의 전국 수
+    both = [(sum(c.values()), c["home"]) for c in (f["split"]["tag"], f["split"]["bare"])]; (a, x), (b, y) = both; say = f"({build.day(S['since'])}~{build.day(S['until'])})", f"적힌 개 {a:,}마리는 {100 * x / a:.0f}%가, 나머지 {b:,}마리는 {100 * y / b:.0f}%가"; assert all(w in doc for w in say), ("README의 수가 낡음", say)
+    say = f"전국에서 {S['natl'][0]:,}마리가 새로 들어왔고 {S['natl'][1]:,}마리가"; assert say in (R / "docs/detail.md").read_text(), ("detail.md의 수가 낡음", say)
+C = f["split"].values(); say = f"돌아간 비율은 {100 * f['home'] / f['dogs']:.1f}%로 전국 {100 * sum(c['home'] for c in C) / sum(sum(c.values()) for c in C):.1f}%의 절반"; assert f"~{build.day(S['until'])})" not in doc or say in top, ("README의 비율이 낡음", say)
+assert all("<style>@media (max-width: 699px) {" in h and "@media (max-width: 699px) and (min-height: 660px) {" in h for h in P.values() if 'id="d"' in h), "첫 HTML에 화면 크기 규칙이 없음"
+inn = [p for p in S["places"] if p["stay"] and "accommodations-best-pet-friendly" in p["qs"]]; say = f"숙소만 물은 {f['stay']}편도 {f['stay_lost']}편입니다. 그 답이 권한 숙소 {len(inn)}곳 가운데 {sum(p['total'] > 0 for p in inn)}곳은 같은 읍면동에 구조 기록이 있습니다."; assert f"~{build.day(S['until'])})" not in doc or say in top, ("README의 숙소 수가 낡음", say)
+code = re.search(r"```python\n(.+?)\n```", top, re.S)[1].split("\n"); assert len(code) == 4 and all("…" in l or l in (R / "pages.py").read_text() for l in code), "README 앞의 pages.py 토막이 코드와 다름"
 
 near = re.findall(r"(\d+)마리 가운데 집에 간 (\d+), 입양·기증·방사 (\d+), 기다리는 (\d+), 감은 눈 (\d+)", P["."]); assert near and all(int(a) == sum(map(int, b)) for a, *b in near), ("다른 여행지 목록의 수가 합과 다름", near[:3])
 # 질문 쪽의 순서와 답 수를 받아 둔 답에서 다시 센다. 이름 칸이 없는 곳은 이름을 부르라고 하지 않는다
@@ -164,3 +171,4 @@ ART = {"-1px", "-24px", "-28px", "-30px", "-6px", "62px", "130px"}; CSS = re.sub
 V = [v for x in re.findall(r"(?<![\w-])(?:(?:margin|padding)(?:-\w+)*|gap)\s*:\s*([^;}]+)", CSS) for v in re.findall(r"var\(--gap-\d+-[\w-]+\)|(?<![\w.-])-?\d+px", x)]
 bad = [v for v in V if v.endswith("px") and v not in ART]; gaps = [v for v in V if v.startswith("var")]; assert len(gaps) > 50 and not bad, ("규칙 밖 여백", bad)
 print("여백", len(gaps), "곳 모두 네 값:", ", ".join(f"{k}px {sum(f'--gap-{k}-' in v for v in gaps)}곳" for k in (4, 8, 20, 48)))
+say = f"여백을 정한 {len(gaps)}곳이 모두 이 네 값입니다({', '.join(f'{k}px ' + str(sum(f'--gap-{k}-' in v for v in gaps)) + '곳' for k in (4, 8, 20, 48))})"; assert say in (R / "README.md").read_text(), ("README의 여백 수가 낡음", say)

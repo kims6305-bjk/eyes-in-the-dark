@@ -29,7 +29,7 @@ const use = (id, cls) => { const u = document.createElementNS(NS, "use"); u.setA
 function svg(box, ...parts) { const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", box); s.setAttribute("class", "pair"); s.append(...parts.filter(Boolean)); return s }
 // 눈 카드와 찾는 글의 얼굴. 목줄은 기록이나 적은 글에 있을 때만 그린다
 function pair(kind, tag) { const c = tag && use("collar"); if (c) c.style.setProperty("--collar", tag); return svg("0 0 100 114", c, use(kind === "고양이" ? "cat-face" : "dog-face")) }
-// 이름을 부르면 눈들이 한꺼번에 켜지며 돌아본다. 소리는 크기만 재고 저장하지도 보내지도 않는다
+// 이름을 부르면 눈들이 차례로 켜지며 돌아본다. 소리는 크기만 재고 저장하지도 보내지도 않는다
 const hail = $("hail"), hint = document.querySelector(".hint"), wait = Object.values(D.fate).filter(f => f === "wait").length; let called = !hail;
 const cry = n => { const c = n.charCodeAt(n.length - 1) - 0xac00; return n + (c < 0 || c > 11171 ? "" : c % 28 ? "아" : "야") + "!" };
 function call(name) {
@@ -67,7 +67,7 @@ function leave() { if (!G) return; clearInterval(G.breath); clearTimeout(G.wait)
 function shutLair() { const back = G?.back ?? lair.back; leave(); lair.hidden = true; back?.focus({ preventScroll: true }) }
 function scare(n, why) { if (G?.on !== "wild") return; G.fear = Math.min(100, G.fear + n); G.why[why] = (G.why[why] || 0) + n; $("lair-fear").value = G.fear; if (G.fear >= 100) caught(false) }
 function sense(ev) {
-  if (!G) return; const ok = a => a && a.x != null ? a : null, a = ok(ev.acceleration), r = ok(ev.accelerationIncludingGravity); if (!a && !r) return; G.felt = true; let m; const t = performance.now(), muted = t < (G.mute || 0);
+  if (!G) return; const ok = a => a && a.x != null ? a : null, a = ok(ev.acceleration), r = ok(ev.accelerationIncludingGravity); if (!a && !r) return; G.felt = true; let m; const t = G.heard = performance.now(), muted = t < (G.mute || 0);
   const z = a || r, k = Math.hypot(z.x, z.y, z.z); G.base = G.base == null ? k : a ? Math.min(k, G.base * .99 + k * .01) : G.base * .95 + k * .05; m = Math.abs(k - G.base);   // 노트9는 가만히 둬도 0.32가 나온다. 폰마다 다른 치우침을 뺀다
   const w = ev.rotationRate, turn = w?.alpha != null && Math.hypot(w.alpha, w.beta, w.gamma) > FEEL.turn;   // 폴드7 실측: 바닥 0.14도 이하, 손 1.4도쯤
   if (G.on === "down") { if (m > FEEL.still || turn || r && Math.hypot(r.x, r.y) > FEEL.flat) G.calm = t;   // 손에 들고 안내를 읽는 동안에는 시작하지 않는다
@@ -90,16 +90,16 @@ async function listen(g) {
 }
 function fetchDog(i, back) {
   leave(); const v = D.eyes[i], g = G = { on: "down", i, calm: performance.now(), back }; lair.back = back; lair.classList.remove("ran", "held"); delete lair.dataset.end; $("lair-fear").value = 0; $("lair-bar").hidden = false;
-  $("lair-dog").replaceChildren(eyes[i].querySelector("svg").cloneNode(true)); $("lair-say").replaceChildren(mk("strong", "폰을 바닥에 내려놓으세요"), `이제 이 폰이 ${ko(v.day)} ${D.town}에서 발견된 개입니다. 옆을 두드리거나, 크게 부르거나, 덥석 집으면 달아납니다.`);
+  $("lair-dog").replaceChildren(eyes[i].querySelector("svg").cloneNode(true)); $("lair-say").replaceChildren(mk("strong", "폰을 바닥에 내려놓으세요"), `이제 이 폰이 ${ko(v.day)} ${D.town}에서 발견된 개입니다. 옆을 자꾸 두드리거나, 크게 부르거나, 덥석 집으면 달아납니다.`);
   const stop = mk("button", "그만하기", "", shutLair); $("lair-acts").replaceChildren(stop); lair.hidden = false; stop.focus({ preventScroll: true });
   let ask; try { ask = DeviceMotionEvent.requestPermission?.() } catch {} addEventListener("devicemotion", sense); navigator.wakeLock?.request("screen").then(w => G === g ? g.lock = w : w.release()).catch(() => {});
   Promise.resolve(ask).catch(() => {}).then(() => { if (G !== g) return; g.calm = performance.now(); g.asking = true; const heard = listen(g).finally(() => { g.asking = false; g.calm = performance.now() });
-    Promise.race([heard, new Promise(r => setTimeout(r, 8000))]).then(() => { if (G === g) g.wait = setTimeout(() => { if (G === g && !g.felt) byHand() }, 1500) }) });
+    Promise.race([heard, new Promise(r => setTimeout(r, 8000))]).then(() => { if (G === g) { const t0 = performance.now(); g.wait = setInterval(() => { const t = performance.now(); if (G !== g || g.on !== "down") clearInterval(g.wait); else if (t - Math.max(t0, g.heard || 0) > 1500 || t - t0 > 15000) byHand() }, 250) } }) });   // 신호가 없거나 끊겼거나, 15초가 지나도 못 내려놓았을 때
 }
 // 움직임 센서가 없거나 막혔을 때: 손을 얹고 기다린다
 function byHand() {
-  wild(); $("lair-say").replaceChildren(mk("strong", "가만히 손을 얹어 주세요"), "3초 동안 떼지 않으면 마음을 놓습니다."); const g = G, b = mk("button", "여기에 손 얹기", "btn hug"), off = () => { if (G === g && g.hug) { clearTimeout(g.hug); g.hug = 0; scare(35, "금방 손을 뗐습니다") } }, on = () => { g.hug ||= setTimeout(() => { if (G === g) caught(true) }, 3000) };
-  b.type = "button"; b.onpointerdown = on; b.onpointerup = b.onpointercancel = b.onkeyup = off; b.onkeydown = ev => { if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); on() } }; b.onclick = ev => { if (!ev.detail) caught(true) }; b.oncontextmenu = ev => ev.preventDefault(); $("lair-acts").prepend(b); b.focus({ preventScroll: true });
+  clearInterval(G.wait); removeEventListener("devicemotion", sense); wild(); $("lair-say").replaceChildren(mk("strong", "가만히 손을 얹어 주세요"), "3초 동안 떼지 않으면 마음을 놓습니다."); const g = G, b = mk("button", "여기에 손 얹기", "btn hug"), off = () => { if (G === g && g.hug) { clearTimeout(g.hug); g.hug = 0; scare(35, "금방 손을 뗐습니다") } }, on = () => { g.hug ||= setTimeout(() => { if (G === g) caught(true) }, 3000) };
+  b.type = "button"; b.onpointerdown = ev => { ev.preventDefault(); try { b.setPointerCapture(ev.pointerId) } catch {} on() }; b.onblur = off; b.onpointerup = b.onpointercancel = b.onkeyup = off; b.onkeydown = ev => { if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); on() } }; b.onclick = ev => { if (!ev.detail) caught(true) }; b.oncontextmenu = ev => ev.preventDefault(); $("lair-acts").prepend(b); b.focus({ preventScroll: true });
 }
 function caught(ok) {
   if (G?.on !== "wild") return; const { i, at, why, back } = G, v = D.eyes[i], s = Math.max(1, Math.round((performance.now() - at) / 1000)), top = Object.entries(why).sort((a, b) => b[1] - a[1])[0]?.[0]; leave(); if (!matchMedia("(prefers-reduced-motion:reduce)").matches) navigator.vibrate?.(ok ? 80 : [300, 80, 500]);
@@ -135,16 +135,16 @@ function letGo(out) {
 }
 if (grip) {
   grip.onpointerdown = ev => { if (ev.button) return; ev.preventDefault(); try { grip.setPointerCapture(ev.pointerId) } catch {} hold2() };
-  grip.onpointerup = grip.onpointercancel = () => letGo(); grip.oncontextmenu = ev => ev.preventDefault();
+  grip.onpointerup = grip.onpointercancel = grip.onblur = () => letGo(); grip.oncontextmenu = ev => ev.preventDefault();
   grip.onkeydown = ev => { if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); if (!ev.repeat) hold2() } }; grip.onkeyup = ev => { if (ev.key === " " || ev.key === "Enter") { ev.preventDefault(); letGo() } };
   grip.onclick = ev => { if (!ev.detail && !held && slipBox.hidden) { hold2(); setTimeout(letGo, 1500) } };   // 화면 읽기는 누르고 있을 수 없다
   addEventListener("blur", () => letGo()); document.addEventListener("visibilitychange", () => { if (document.hidden) letGo() }); addEventListener("keydown", ev => { if (ev.key === "Escape" && !held && slipBox && !slipBox.hidden) { slipBox.hidden = true; grip.focus() } });
 }
 async function hear() {
   const b = $("go-end"); let mic;
-  try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }) } catch { hint.textContent = SAY.noMic; hail.elements.me.focus(); return }
+  try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }) } catch { night.classList.add("said"); hint.textContent = SAY.noMic; hail.elements.me.focus(); return }
   b.textContent = "지금 크게 부르세요"; b.classList.add("ear");
-  let ac, an; try { ac = new AudioContext(); an = ac.createAnalyser(); ac.createMediaStreamSource(mic).connect(an); await ac.resume() } catch { mic.getTracks().forEach(x => x.stop()); b.classList.remove("ear"); b.textContent = "소리 내어 부르기"; hint.textContent = SAY.noMic; return }
+  let ac, an; try { ac = new AudioContext(); an = ac.createAnalyser(); ac.createMediaStreamSource(mic).connect(an); await ac.resume() } catch { mic.getTracks().forEach(x => x.stop()); b.classList.remove("ear"); b.textContent = "소리 내어 부르기"; night.classList.add("said"); hint.textContent = SAY.noMic; return }
   const v = new Float32Array(an.fftSize);
   const t0 = performance.now(); let base = 0, n = 0, loud = 0, ok = false;
   // ponytail: 주변 소리의 세 배를 부르는 소리로 본다. 시끄러운 곳에서 틀리면 이 배수를 고친다
@@ -159,7 +159,7 @@ async function hear() {
     // ponytail: 조용해진 뒤 다시 큰 소리가 나면 또 부른 것으로 본다. 시끄러운 곳에서도 끝나게 한 번만 물러난다
     for (let calm = 0, up = 0, t1 = performance.now(); performance.now() - t1 < 8500;) { await new Promise(r => setTimeout(r, 40)); an.getFloatTimeDomainData(v); const rms = Math.sqrt(v.reduce((a, x) => a + x * x, 0) / v.length), high = rms > Math.max(.04, base * 3); if (calm < 12) calm = high ? 0 : calm + 1; else if (high && ++up >= 2) { flee(); break } }
     end();
-  } else { end(); b.textContent = "소리 내어 부르기"; hint.textContent = SAY.quiet }
+  } else { end(); b.textContent = "소리 내어 부르기"; night.classList.add("said"); hint.textContent = SAY.quiet }
 }
 if (hail) hail.onsubmit = ev => { ev.preventDefault(); const n = hail.elements.me.value.trim(); if (!n) return hail.elements.me.focus(); hail.elements.me.blur(); if (called && n === lastName) { rest = null; flee() } else { night.classList.remove("flee", "near"); call(n) } };
 
@@ -169,13 +169,14 @@ const goodPal = t => t && typeof t.id === "string" && Object.values(D.names).inc
 let pal = goodPal(store.get("pal")), palNews = "";
 // 지켜보는(없으면 단추가 가리키는) 한 마리에 테두리를 두른다
 const ring = () => eyes.forEach((b, i) => b.classList.toggle("watched", pal ? D.eyes[i].id === pal.id : b === (dogs[0] ?? eyes[0])));
+const palAt = () => { const k = pal ? D.eyes.findIndex(v => v.id === pal.id) : -1; return k >= 0 ? k : Math.max(0, eyes.indexOf(dogs[0])) };
 const palBtn = (b, i) => { const v = D.eyes[i], mine = () => pal?.id === v.id, show = () => { b.textContent = mine() ? "지켜보는 중 · 그만하기" : `${ko(v.day)} 발견 ${v.kind === "기타" ? "동물" : v.kind} 지켜보기`; ring() };
-  b.onclick = () => { pal = mine() ? null : { id: v.id, slug: D.slug, day: v.day, who: { 개: "개가", 고양이: "고양이가" }[v.kind] ?? "동물이" }; const ok = store.set("pal", pal); document.querySelectorAll(".pal").forEach(x => x.show()); $("note").textContent = !pal ? "그만 지켜봅니다." : ok ? "다시 열면 이 아이가 집에 갔는지부터 알려 드립니다." : "이 브라우저가 저장을 막아 다음에 알려 드리지 못합니다." };
+  b.onclick = () => { pal = mine() ? null : { id: v.id, slug: D.slug, day: v.day, who: { 개: "개가", 고양이: "고양이가" }[v.kind] ?? "동물이" }; const ok = store.set("pal", pal); document.querySelectorAll(".pal").forEach(x => x.show()); if ($("pal") && b !== $("pal")) palBtn($("pal"), palAt()); if (palNews) { for (const x of $("fresh").childNodes) if (x.data?.includes(palNews)) x.data = x.data.replace(palNews, ""); palNews = "" } $("note").textContent = !pal ? ok ? "그만 지켜봅니다." : "이 브라우저가 저장을 막아 지우지 못했습니다." : ok ? "다시 열면 이 아이가 집에 갔는지부터 알려 드립니다." : "이 브라우저가 저장을 막아 다음에 알려 드리지 못합니다." };
   b.classList.add("pal"); b.show = show; show(); return b };
 async function watch() {
   if (!pal) return; const mine = pal; let F = D.fate; if (pal.slug !== D.slug) try { F = (await load(pal.slug)).fate } catch { return }
   if (pal !== mine) return; const past = document.body.dataset.failed || old > 3, n = -days(pal.day.replace(/(....)(..)(..)/, "$1-$2-$3")), f = F[pal.id];
-  palNews = `지켜보던 ${ko(pal.day)} 발견 ${pal.who} ` + ({ wait: past ? `${ko(u)} 기록까지 기다렸습니다.` : `아직 기다립니다. ${n}일째입니다.`, home: "주인에게 돌아갔습니다!", new: "입양, 기증되거나 풀려났습니다.", gone: "눈을 감았습니다." }[f] ?? "석 달이 지나 기록에서 빠졌습니다.");
+  palNews = `지켜보던 ${pal.slug === D.slug ? "" : placeOf(pal.slug) + " 근처의 "}${ko(pal.day)} 발견 ${pal.who} ` + ({ wait: past ? `${ko(u)} 기록까지 기다렸습니다.` : `아직 기다립니다. ${n}일째입니다.`, home: "주인에게 돌아갔습니다!", new: "입양, 기증되거나 풀려났습니다.", gone: "눈을 감았습니다." }[f] ?? "석 달이 지나 기록에서 빠졌습니다.");
   ring(); if (f !== "wait" && !past) { pal = null; store.set("pal", null); document.querySelectorAll(".pal").forEach(x => x.show()) }   // 결말은 한 번 전한다
   $("fresh").textContent = palNews;
 }
@@ -253,7 +254,7 @@ $("trip").onsubmit = ev => {
   const saved = store.set("trip", trip); kept(); if (was && was !== trip.day) $("kept").textContent += " 달력에 넣었다면 다시 넣어 주세요."; remind(); if (!saved) $("kept").textContent = $("cal").hidden ? SAY.noKeep.split(". ")[0] + "." : SAY.noKeep; nextStep(); $("cal").classList.remove("nudge"); nudge.disconnect(); nudge.observe($("kept-acts")); ask4(); $("kept-acts").scrollIntoView({ block: "nearest" });   // 새 날짜는 아직 달력에 없다
 };
 $("drop").onclick = () => {
-  const now = keeps && goodTrip(store.get("trip")); if (now && now.slug !== D.slug) { trip = now; kept(); ask4(); return }   // 다른 창에서 담은 여행은 지우지 않는다
+  const now = keeps && goodTrip(store.get("trip")); if (now && (now.slug !== D.slug || now.day !== trip?.day)) { trip = now; kept(); ask4(); return }   // 다른 창에서 담은 여행은 지우지 않는다
   trip = null; store.set("trip", null); kept(); ask4(); nextStep(); $("kept").textContent = store.get("trip") ? "이 브라우저가 저장을 막아 지우지 못했습니다." : "지웠습니다."; if (last) $("fresh").textContent = since(last, D.fate); else $("fresh").replaceChildren() };
 // 달력 일정 하나. 휴대폰 달력이 그 시각에 알린다: 가기 전날 저녁 7시, 놓친 다음 날 아침 9시
 function ics(a, id, title, desc, slug = D.slug) {
@@ -263,7 +264,7 @@ function ics(a, id, title, desc, slug = D.slug) {
 const alarm = (say, ...v) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics(...v)], { type: "text/calendar" })); a.download = "trip.ics"; a.click(); $(say).textContent = "받은 파일을 열면 휴대폰 달력에 들어갑니다." }, center = D.center ? `${D.center.name} ${D.center.tel}` : "국가동물보호정보시스템 www.animal.go.kr";
 $("cal").onclick = () => alarm("kept", eve(), trip.day, `내일 ${D.name}: 목줄과 이름표 확인`, `이름표의 전화번호가 맞는지 보세요.\n놓쳤을 때: ${center}`);
 kept(); if (last && $("fresh").textContent) who17(); if ($("go-dog")) $("go-dog").onclick = () => { const w = eyes.findIndex((x, k) => x.classList.contains("watched") && D.eyes[k].kind === "개"); fetchDog(w < 0 ? eyes.indexOf(dogs[0]) : w, $("go-dog")) };   // 지켜보는 개가 있으면 그 아이
-if ($("pal")) palBtn($("pal"), Math.max(0, eyes.indexOf(dogs[0]))); watch().then(remind);
+if ($("pal")) palBtn($("pal"), palAt()); watch().then(remind);
 // 달력 단추가 눈에 들어오면 빛이 테두리를 세 바퀴 돈다(5초 안). 한 번 누르면 그만둔다
 const nudge = new IntersectionObserver(v => $("cal").classList.toggle("nudge", v[0].isIntersecting), { threshold: .5 }); nudge.observe($("kept-acts"));
 $("cal").onanimationend = () => $("cal").classList.remove("nudge"); $("cal").addEventListener("click", () => { nudge.disconnect(); $("cal").classList.remove("nudge") });
@@ -306,8 +307,8 @@ $("strap").onclick = () => {
 // 담아 둔 여행지가 이 쪽과 다르면 어느 곳인지 고르기 전까지 번호를 보이지 않는다. 틀린 번호보다 없는 번호가 낫다
 const lostAt = $("lost-at"), callTo = document.querySelector("#now .call"), todoCall = document.querySelector(".todo a"), firstAt = document.querySelector("#now .first"), plain = todoCall.getAttribute("href"); const PLAN = document.querySelector(".plan").textContent; let HERE = D, turn = 0, picked = false;   // picked: 사람이 고른 곳. 여행을 담거나 지워도 바꾸지 않는다
 function aim(why = "") {
-  const c = HERE?.center, own = HERE === D; $("lost-name").textContent = HERE?.name ?? placeOf(lostAt.value) ?? "아직 고르지 않은 곳"; if (firstAt) firstAt.hidden = !own;
-  if (callTo) { callTo.hidden = !c; if (c) { callTo.href = "tel:" + c.tel; callTo.replaceChildren(Object.assign(document.createElement("small"), { textContent: `${HERE.sgg} 구조를 맡은 ${c.name}` }), c.tel) } }
+  const c = HERE?.center, own = HERE === D; $("lost-name").textContent = HERE?.name ?? placeOf(lostAt.value) ?? (lostAt.value ? "목록에 없는 곳" : "아직 고르지 않은 곳"); if (firstAt) firstAt.hidden = !own;
+  if (callTo) { callTo.hidden = !c; if (c) { callTo.href = "tel:" + c.tel; callTo.replaceChildren(Object.assign(document.createElement("small"), { textContent: `${HERE.sgg} 구조를 주로 맡은 ${c.name}` }), c.tel) } }
   todoCall.href = own ? plain : c ? "tel:" + c.tel : "#now";
   const tel = $("post").querySelector('.acts a[href^="tel:"]'), way = [...$("way").children]; if (tel) { tel.hidden = !c; if (c) tel.href = "tel:" + c.tel }
   const map = q => "https://map.kakao.com/link/search/" + encodeURIComponent(q); way.forEach(a => a.hidden = !HERE);
@@ -368,12 +369,19 @@ $("sheet").onsubmit = async ev => {
 
 // 찾는 글
 const post = $("post"), f = post.elements, out = $("out");
+// 적은 자리에 고른 곳이 아닌 다른 여행지의 이름이 있으면 그 이름. 그때는 어느 센터의 번호도 붙이지 않는다
+// ponytail: 두 글자 이름(우도 등)은 흔한 말과 겹쳐 빼고, 목록에 있는 이름만 본다
+const flat = s => s.replace(/\s/g, ""), other = () => { const at = flat(f.at.value), me = flat(HERE?.name ?? placeOf(lostAt.value) ?? ""); return Object.keys(D.names).filter(n => flat(n).length > 2 && at.includes(flat(n)) && !me.includes(flat(n)) && !flat(n).includes(me || "\0")).sort((a, b) => b.length - a.length)[0] };
+const sure = () => other() ? null : HERE;
+const coda = w => { const c = w.charCodeAt(w.length - 1) - 0xac00; return c < 0 || c > 11171 ? 0 : c % 28 }, josa = w => w + (coda(w) ? "이" : "가"), ro = w => coda(w) && coda(w) !== 8 ? "으로" : "로";
 function write() {
   const w = f.when.value ? new Date(f.when.value) : null, when = w ? `${w.getMonth() + 1}월 ${w.getDate()}일 ${w.getHours()}시 ${String(w.getMinutes()).padStart(2, "0")}분쯤` : "";
   const at = f.at.value.trim(), name = HERE?.name ?? placeOf(lostAt.value) ?? "", spot = at.replace(/\s/g, "").includes(name.replace(/\s/g, "")) ? at : `${name} ${at}`.trim();
-  const rest = [`${when} ${spot && spot + "에서 "}놓쳤습니다.`.trim(), f.look.value, f.tel.value && `보신 분은 연락 주세요: ${f.tel.value}`, HERE?.center && `이 지역 보호센터: ${HERE.center.name}\n${HERE.center.tel}`].filter(Boolean).join("\n"), title = document.createElement("b"); title.textContent = `${f.kind.value}를 찾습니다.\n`;
+  const rest = [`${when} ${spot && spot + "에서 "}놓쳤습니다.`.trim(), f.look.value, f.tel.value && `보신 분은 연락 주세요: ${f.tel.value}`, sure()?.center && `이 지역 보호센터: ${HERE.center.name}\n${HERE.center.tel}`].filter(Boolean).join("\n"), title = document.createElement("b"); title.textContent = `${f.kind.value}를 찾습니다.\n`;
   out.replaceChildren(fur(pair(f.kind.value, strap(f.look.value)), f.look.value), title, rest); out.classList.toggle("need", !f.tel.value);
   $("copy").textContent = "글 복사"; $("post-said").textContent = "";
+  const o = other(), c = sure()?.center, tel = post.querySelector('.acts a[href^="tel:"]'); if (tel) tel.hidden = !c; $("way").hidden = !!o;
+  $("mixed").replaceChildren(...(o ? [`놓친 곳은 ${name || "아직 고르지 않은 곳"}인데 ${josa(o)} 적혀 있습니다. 번호가 섞이지 않게 센터를 뺐습니다. `, mk("button", `놓친 곳을 ${o}${ro(o)} 바꾸기`, "", () => { const at = f.at.value; lostAt.value = D.names[o]; Promise.resolve(lostAt.onchange({})).then(() => { f.at.value = at; write() }) })] : []));
 }
 $("lost").onclick = () => { post.hidden = false; f.when.value ||= new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16); write(); (HERE ? post : $("now")).scrollIntoView({ block: "start" }); (HERE ? f.kind[0] : lostAt).focus({ preventScroll: true }) };
 // 아래 단추는 글을 가리지 않는다: 내려 읽는 동안과 찾는 글을 쓰는 동안 비켜 서고, 위로 조금만 올리면 돌아온다
@@ -389,17 +397,18 @@ const copy = async () => { const sent = out.textContent; try { await navigator.c
 document.querySelector('.todo [href="#post"]').onclick = ev => { ev.preventDefault(); $("lost").click() };
 // 자정을 넘겨 놓쳤으면 다음 날이 아니라 그날 아침이다
 const morning = () => { const t = new Date(); if (t.getHours() >= 9) t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0); return t }, when = () => `${new Date().getHours() < 9 ? "오늘" : "내일"} 아침 9시`;
-$("again").onclick = () => alarm("post-said", morning(), "again-" + Date.now(), "센터에 우리 아이가 들어왔는지 다시 묻기", HERE?.center ? `${HERE.center.name} ${HERE.center.tel}` : "국가동물보호정보시스템 www.animal.go.kr", HERE?.slug ?? null);
+$("again").onclick = () => alarm("post-said", morning(), "again-" + Date.now(), "센터에 우리 아이가 들어왔는지 다시 묻기", `놓친 곳: ${[HERE?.name ?? placeOf(lostAt.value), f.at.value.trim()].filter(Boolean).join(" ") || "적지 않음"}\n` + (sure()?.center ? `${HERE.center.name} ${HERE.center.tel}` : "센터를 모릅니다. 국가동물보호정보시스템 www.animal.go.kr"), other() ? null : HERE?.slug ?? (placeOf(lostAt.value) ? lostAt.value : null));
 $("ask").onclick = async () => {
-  const c = HERE?.center, seen = HERE ? [...new Set(HERE.eyes.map(v => v.at))].slice(0, 3) : [], text = [`우리 ${f.kind.value}를 놓쳤어. 아래 내용을 보고 도와줘.`, out.textContent.trim(), "", `1. 지금 있는 곳에서 ${c ? `${c.name}(${c.addr})` : "가까운 보호센터"}까지 가는 길을 알려 줘.`, "2. 가까운 동물병원과 도움받을 수 있는 곳의 전화번호를 정리해 줘.", "3. 국가동물보호정보시스템(https://www.animal.go.kr/)에 올릴 분실 신고와, 동네 모임과 SNS에 올릴 글을 준비해 줘.", `4. ${when()}에 센터에 다시 전화하라고 알려 줘.`, seen.length && `5. 최근 다른 동물이 발견된 자리도 지도로 보여 줘: ${seen.join(" / ")}`, "", "모르는 것만 묻고 차례로 해 줘. 전화를 걸거나 신고하거나 글을 올리기 전에는 나에게 먼저 보여 줘."].filter(v => v !== 0).join("\n"), files = [new File([text], "lost-dog.txt", { type: "text/plain" })];
+  const sent = out.textContent, c = sure()?.center, seen = sure() ? [...new Set(HERE.eyes.map(v => v.at))].slice(0, 3) : [], text = [`우리 ${f.kind.value}를 놓쳤어. 아래 내용을 보고 도와줘.`, out.textContent.trim(), "", `1. 지금 있는 곳에서 ${c ? `${c.name}(${c.addr})` : "가까운 보호센터"}까지 가는 길을 알려 줘.`, "2. 가까운 동물병원과 도움받을 수 있는 곳의 전화번호를 정리해 줘.", "3. 국가동물보호정보시스템(https://www.animal.go.kr/)에 올릴 분실 신고와, 동네 모임과 SNS에 올릴 글을 준비해 줘.", `4. ${when()}에 센터에 다시 전화하라고 알려 줘.`, seen.length && `5. 최근 다른 동물이 발견된 자리도 지도로 보여 줘: ${seen.join(" / ")}`, "", "모르는 것만 묻고 차례로 해 줘. 전화를 걸거나 신고하거나 글을 올리기 전에는 나에게 먼저 보여 줘."].filter(v => v !== 0).join("\n"), files = [new File([text], "lost-dog.txt", { type: "text/plain" })];
   try { if (navigator.share) return await navigator.share(navigator.canShare?.({ files }) ? { text, files } : { text }) } catch (er) { if (er.name === "AbortError") return }
-  try { await navigator.clipboard.writeText(text); $("post-said").textContent = "부탁하는 글을 복사했습니다. AI 비서 앱에 붙여 넣으세요." } catch { $("post-said").textContent = text }
+  let said = "부탁하는 글을 복사했습니다. AI 비서 앱에 붙여 넣으세요."; try { await navigator.clipboard.writeText(text) } catch { said = text } if (out.textContent === sent) $("post-said").textContent = said;   // 그사이 글이 바뀌었으면 옛 글을 되살리지 않는다
 };
 $("copy").onclick = copy; $("send").onclick = async () => { if (!navigator.share) return copy(); try { await navigator.share({ text: out.textContent }) } catch (er) { if (er.name !== "AbortError") copy() } };
 
 $("pick").onsubmit = ev => {
-  ev.preventDefault(); const q = $("to").value.trim(), flat = s => s.replace(/\s/g, ""); if (!q) return $("to").focus();
-  const hit = D.names[Object.keys(D.names).find(n => n === q) || Object.keys(D.names).find(n => flat(n).includes(flat(q)))];
+  ev.preventDefault(); const q = $("to").value.trim(); if (!q) return $("to").focus();
+  const some = Object.keys(D.names).filter(n => flat(n).includes(flat(q))), hit = D.names[some.find(n => flat(n) === flat(q)) || some.length === 1 && some[0]];
+  if (!hit && some.length) { $("miss").replaceChildren(`“${q}” 이름이 들어간 곳이 ${some.length}곳입니다. `, ...some.slice(0, 8).flatMap(n => [jump(url(D.names[n]), n), " "]), some.length > 8 ? "이름을 더 적어 보세요." : ""); return $("miss").scrollIntoView({ block: "nearest" }) }
   if (hit) location.href = url(hit); else { $("miss").textContent = SAY.noPlace(q); $("miss").scrollIntoView({ block: "nearest" }) }
 };
 if (document.body.dataset.failed) tellTop(SAY.failed(document.body.dataset.failed, u)); else if (old > 3) tellTop(SAY.old(old)); else if (document.body.dataset.failedAi) tellTop(SAY.failedAi(document.body.dataset.failedAi));
