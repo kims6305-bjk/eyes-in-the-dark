@@ -24,7 +24,7 @@ for p in S["places"]: assert p["name"].replace("&", "&amp;").replace("'", "&#x27
 L = [len(re.findall(r'href=["\']https://www\.genrank\.com/ko-kr/[eq]/', h)) for h in P.values()]; links = sum(L)
 for p in S["places"]:
     h = P["p/" + p["slug"]]; assert build.e_url(p["slug"]) in h and all(build.q_url(r["q"]) in h for r in p["ridges"]), "원문 링크 빠짐 " + p["name"]
-    c = list(p["fate"].values()); assert not c or f"주인에게 돌아감 {c.count('home')} · 입양, 기증, 방사 {c.count('new')} · 기다림 {c.count('wait')} · 눈을 감음 {c.count('gone')}" in h and len(c) == p["total"], "결말 합계 " + p["name"]
+    c = list(p["fate"].values()); assert not c or f"주인에게 돌아감 {c.count('home')} · 입양, 기증, 방사 {c.count('new')} · 기다림 {c.count('wait')} · 눈을 감음 {c.count('gone')}" in h.replace('\u00a0', ' ') and len(c) == p["total"], "결말 합계 " + p["name"]
 assert all(build.e_url(p["slug"]) in P["."] for p in S["places"]), "첫 화면에 빠진 장소"
 assert "Disallow" not in (D / "robots.txt").read_text() and "\nUser-agent: *\nAllow: /\n" in (D / "robots.txt").read_text() and (D / "sitemap.xml").read_text().count("<loc>") == len(P)
 assert 'data-failed="2026-12-28"' in build.shell({**S, "failed": "2026-12-28"}, "https://x", "", "t", "d", "") and "data-failed" not in P["."]
@@ -142,7 +142,12 @@ print("dist/robots.txt:", " / ".join(l for l in (D / "robots.txt").read_text().s
 doc = (R / "README.md").read_text(); f = S["facts"]
 # 읽는 쪽이 앞부분만 볼 수 있으므로 핵심은 모두 앞 5,950자에 둔다. 앞 표의 글은 눌러 본 기록(docs/run.txt) 그대로다
 top, ran = doc[:5950], (R / "docs/run.txt").read_text()
-for word in ("## 답에서 찾은 것", "## 실행", "/api/v2/questions/", "genrank.com/ko-kr/q/", "| 누르거나 넣은 것 |", "docs/shots/galaxy.jpg", "@media (max-width: 699px) and (max-height: 699px)", "| 새벽 API 실패 |", "--gap-4-line", "## 다시 열 이유", "## 쪽마다 제 주소", "[받기 실패](docs/shots/state-broken.png) |", "`noindex`는 없습니다."): assert word in top, ("README 앞부분에 없음", word, doc.find(word))
+W = {}  # README 앞의 응답 원문과 편수를 받아 둔 파일에서 다시 센다
+for f_ in sorted((R / "raw/genrank").glob("*.json"), reverse=True):
+    for r in json.loads(f_.read_text())["responses"]: W[f_.name[:10]] = W.get(f_.name[:10], 0) + any(x["slug"] == "제주-협재해수욕장" for x in r["entities"])
+raw_line = re.search(r'response_text  "(.+)"\n', top)[1]; assert any(raw_line in r["response_text"].split("\n") for r in json.loads((R / re.search(r"raw/genrank/\S+\.json", top)[0]).read_text())["responses"]), "README 앞의 응답 원문"
+said = re.search(r"다시 셈: (.+) = (\d+)편", top); now = [(w, c) for w, c in W.items() if f"{int(w[5:7])}월 {int(w[8:])}일 " in said[1]]; assert " + ".join(f"{int(w[5:7])}월 {int(w[8:])}일 {c}편" for w, c in now) == said[1] and sum(c for _, c in now) == int(said[2]), ("README 앞의 편수", said[0], now)
+for word in ("## 답에서 찾은 것", "## 실행", "/api/v2/questions/", "genrank.com/ko-kr/q/", "| 누르거나 넣은 것 |", "docs/shots/galaxy.jpg", "@media (max-width: 699px) and (max-height: 659px)", "| 새벽 API 실패 |", "--gap-4-line", "## 다시 열 이유", "## 쪽마다 제 주소", "[받기 실패](docs/shots/state-broken.png) |", "`noindex`는 없습니다."): assert word in top, ("README 앞부분에 없음", word, doc.find(word))
 rows = re.findall(r"(?m)^\| .+? \| (.+) \|$", doc[doc.index("| 누르거나 넣은 것 |"):doc.index("화면에 뜬 글을 `tests/demo.mjs`")])[1:]; assert len(rows) == 10 and all(x in ran for r in rows for x in r.split(" / ")), ("앞 표가 눌러 본 기록과 다름", rows)
 if f"~{build.day(S['until'])})" in doc: assert f"{f['some']}곳은 같은 읍면동" in doc and f"{f['now']}곳에는 지금도" in doc and f"안락사된 개는 {f['dead']}마리" in doc and f"원문 링크 {links:,}개" in doc, "README와 화면의 수가 다름"
 

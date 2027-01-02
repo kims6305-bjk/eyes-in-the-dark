@@ -20,7 +20,15 @@ body { margin: 0; background: var(--sand); color: var(--ink); font: var(--text-1
 
 /* 뼈대 */
 header, main, footer { max-width: 640px; margin: auto; padding: 0 var(--gap-20-same-story); }
-header a { display: flex; align-items: center; min-height: 44px; font-size: var(--text-14-note); color: var(--dim); text-decoration: none; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--gap-8-attached); }
+header a { display: flex; align-items: center; min-height: 44px; font-size: var(--text-14-note); color: var(--dim); text-decoration: none; white-space: nowrap; }
+header .plan { color: var(--eye); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }   /* 늘 같은 자리에서 여행 저장 칸으로 간다 */
+button:disabled { opacity: .45; }
+#lost-at { width: 100%; min-height: 54px; margin-top: var(--gap-8-attached); padding: 0 var(--gap-20-same-story); font: 700 var(--text-16-body) var(--text); color: var(--dark); background: #fffaf0; border: 2px solid var(--dark); border-radius: 12px; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='10'%3E%3Cpath d='M1 1l7 7 7-7' fill='none' stroke='%232b1a04' stroke-width='2.5'/%3E%3C/svg%3E"); background-position: right 18px center; background-repeat: no-repeat; padding-right: var(--gap-48-next-story); text-overflow: ellipsis; }
+#where { display: block; margin-bottom: var(--gap-8-attached); }
+.call[hidden], .btn[hidden] { display: none; }
+#far:empty { display: none; }
+#miss, #kept-acts { scroll-margin-bottom: 80px; }   /* 엄지 막대 위에 보이게 */
 h1, h2, h3, .name, #end, #odds, .count strong, #fresh b, summary, .g p { font-family: var(--title); font-weight: 400; letter-spacing: -.01em; }
 .fold > h1 { margin-bottom: var(--gap-8-attached); }
 h1 { margin: 0; font: 700 var(--text-20-button)/1.3 var(--text); text-wrap: balance; }   /* 하는 일. 긴 문장이라 제목 글꼴이 아니라 읽는 글꼴로 굵게 */
@@ -43,7 +51,7 @@ button, .btn, .call {
 button:active, .btn:active, .call:active { transform: translateY(2px); }
 #sheet button, #trip > button, #nametag > button, #here, #sms, #lost { width: 100%; background: var(--eye); }
 .call { width: 100%; justify-content: space-between; gap: var(--gap-20-same-story); min-height: 72px; font-size: var(--text-26-title); color: #fff; background: var(--call); white-space: nowrap; }
-.call small { font: 600 var(--text-14-note)/1.35 var(--text); white-space: normal; overflow-wrap: normal; text-wrap: balance; }
+.call small { font: 600 var(--text-14-note)/1.35 var(--text); white-space: normal; word-break: keep-all; overflow-wrap: normal; text-wrap: balance; }
 
 /* 첫 화면: 크게 읽히는 것은 셋이다. 하는 일(h1), 낮의 띠의 결론 한 문장, 밤 아래의 이름 칸. 띠 안은 장소 20, 결론 20과 수 34, AI의 말 16, 잰 때와 출처 14로 나뉜다 */
 /* 배치도: 위에서 아래로 읽는 순서. 작은 휴대폰에서는 phone.css가 아래 두 줄의 자리를 바꾼다 */
@@ -253,7 +261,8 @@ details ul { list-style: none; margin: 0; padding: 0; }
 form label { display: block; margin: 0 0 var(--gap-20-same-story); font-size: var(--text-14-note); font-weight: 600; color: var(--dim); }
 input { width: 100%; min-height: 54px; margin-top: var(--gap-8-attached); padding: 0 var(--gap-20-same-story); font: var(--text-16-body) var(--text); color: var(--ink); background: #2a2318; border: 0; border-bottom: 2px solid var(--dim); border-radius: 0; }
 .day input { background: #fffaf0; }
-::placeholder { color: #5c5344; opacity: 1; }
+::placeholder { color: var(--dim); opacity: 1; }
+:is(.day, #hail) ::placeholder { color: #5c5344; }
 #sheet ::placeholder { color: var(--dim); }
 fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap-8-attached); margin: 0 0 var(--gap-20-same-story); padding: 0; border: 0; }
 legend { margin-bottom: var(--gap-8-attached); padding: 0; font-size: var(--text-14-note); font-weight: 600; color: var(--dim); }
